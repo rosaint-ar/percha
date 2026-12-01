@@ -5,27 +5,129 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web para revisar · Percha</title>
 <meta name="app-root" content="../">
-<link rel="stylesheet" href="../shell/shell.css?v=202612011743">
+<link rel="stylesheet" href="../shell/shell.css?v=202611122356">
 <style>
+  /* ---------- sincronización con Tienda Nube ---------- */
+  .sy{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--superficie-2);border:1px solid var(--linea);border-radius:16px;padding:12px 16px;margin-bottom:14px}
+  .sy-anim{width:178px;height:54px;flex:none}
+  .sy-anim .nodo{fill:#fff;stroke:var(--linea);stroke-width:1.5}
+  .sy-anim .nodo-t{font:800 13px var(--f-ui);fill:var(--tinta-2);text-anchor:middle;dominant-baseline:central}
+  .sy-anim .via{stroke:var(--linea);stroke-width:2;stroke-linecap:round;fill:none}
+  .sy-anim .flujo{stroke:var(--acento);stroke-width:2.6;stroke-linecap:round;fill:none;stroke-dasharray:3 9;opacity:0}
+  .sy-anim .flujo.b{stroke-dasharray:3 9}
+  .sy-anim .medio{opacity:0;transform-origin:89px 27px;transform-box:view-box}
+  .sy-anim .medio circle{stroke:none}
+  .sy-anim .medio path{fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+  .sy-anim .onda{fill:none;stroke-width:2;opacity:0;transform-origin:89px 27px;transform-box:view-box}
+  .sy.leyendo .flujo{opacity:1;animation:sy-flujo .9s linear infinite}
+  .sy.leyendo .flujo.b{animation:sy-flujo-b .9s linear infinite}
+  .sy.leyendo .nodo{stroke:var(--acento)}
+  .sy.ok .via{stroke:var(--ok)} .sy.ok .nodo{stroke:var(--ok)}
+  .sy.ok .medio.ok,.sy.error .medio.mal{opacity:1}
+  .sy.ok .medio.ok circle{fill:var(--ok)} .sy.error .medio.mal circle{fill:var(--error)}
+  .sy.error .via{stroke:var(--error);stroke-dasharray:4 5} .sy.error .nodo{stroke:var(--error)}
+  .sy.exito .medio.ok{animation:sy-pop .55s cubic-bezier(.2,1.5,.4,1) both}
+  .sy.exito .medio.ok path{stroke-dasharray:20;stroke-dashoffset:20;animation:sy-trazo .4s .25s ease-out forwards}
+  .sy.exito .onda{stroke:var(--ok);animation:sy-onda .9s .1s ease-out both}
+  .sy.fallo .medio.mal{animation:sy-pop .4s ease-out both,sy-temblor .45s .35s ease-in-out}
+  .sy.fallo .onda{stroke:var(--error);animation:sy-onda .8s ease-out both}
+  @keyframes sy-flujo{to{stroke-dashoffset:-24}} @keyframes sy-flujo-b{to{stroke-dashoffset:24}}
+  @keyframes sy-pop{0%{opacity:0;transform:scale(.2)}100%{opacity:1;transform:scale(1)}}
+  @keyframes sy-trazo{to{stroke-dashoffset:0}}
+  @keyframes sy-onda{0%{opacity:.7;transform:scale(.6)}100%{opacity:0;transform:scale(2.6)}}
+  @keyframes sy-temblor{0%,100%{transform:translateX(0)}20%{transform:translateX(-4px)}40%{transform:translateX(4px)}60%{transform:translateX(-3px)}80%{transform:translateX(2px)}}
+  .sy-txt{flex:1;min-width:220px}
+  .sy-txt b{display:block;font-size:14.5px}
+  .sy-txt span{font-size:12.5px;color:var(--tinta-3)}
+  .sy.ok .sy-txt b{color:var(--ok)} .sy.error .sy-txt b{color:var(--error)}
+  .sy-barra{height:4px;border-radius:4px;background:var(--relleno,rgba(0,0,0,.06));margin-top:6px;overflow:hidden;display:none}
+  .sy.leyendo .sy-barra{display:block}
+  .sy-barra i{display:block;height:100%;width:0;background:var(--acento);border-radius:4px;transition:width .5s}
+  /* ---------- categorías y lista ---------- */
   .wa-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:12px}
   .wa-cat{border:1px solid var(--linea);background:var(--superficie-2);border-radius:12px;padding:9px 12px;text-align:left;cursor:pointer;font:500 12.5px var(--f-ui);color:var(--tinta-2);display:flex;gap:10px;align-items:center}
   .wa-cat b{font:800 19px var(--f-mono);color:var(--tinta);min-width:28px}
   .wa-cat.p1 b{color:var(--error)}.wa-cat.p2 b{color:var(--aviso)}.wa-cat.p3 b{color:var(--tinta-3)}
   .wa-cat.on{border-color:var(--acento);background:var(--lila-suave)}
   .wa-barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
-  .wa-it{background:var(--superficie-2);border:1px solid var(--linea);border-left:4px solid var(--linea);border-radius:12px;padding:11px 14px;margin-bottom:8px}
+  .wa-it{background:var(--superficie-2);border:1px solid var(--linea);border-left:4px solid var(--linea);border-radius:12px;padding:11px 14px;margin-bottom:8px;display:flex;gap:12px;align-items:center;transition:opacity .35s,transform .35s}
   .wa-it.p1{border-left-color:var(--error)}.wa-it.p2{border-left-color:var(--aviso)}.wa-it.p3{border-left-color:var(--tinta-3)}
+  .wa-it.sale{opacity:0;transform:translateX(30px)}
+  .wa-it .cuerpo{flex:1;min-width:0}
   .wa-it h3{margin:0;font-size:14.5px;line-height:1.3}
   .wa-it p{margin:4px 0 0;font-size:13px;color:var(--tinta-2)}
   .wa-it .wa-tipo{font:600 10.5px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)}
-  .wa-acc{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .wa-it .acc{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+  .wa-grupo{background:var(--superficie-2);border:1px solid var(--linea);border-left:4px solid var(--tinta-3);border-radius:12px;padding:11px 14px;margin-bottom:8px;transition:opacity .35s,transform .35s}
+  .wa-grupo.sale{opacity:0;transform:translateX(30px)}
+  .wa-grupo .fila{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+  .wa-grupo .par{flex:1;min-width:240px;font-size:14px}
+  .par-w{background:var(--lila);border-radius:6px;padding:1px 6px;font-weight:600}
+  .par-p{background:var(--ok-fondo);border-radius:6px;padding:1px 6px;font-weight:600}
+  .wa-grupo ul{margin:8px 0 0;padding:0;list-style:none;font-size:13px;color:var(--tinta-2);display:none}
+  .wa-grupo.abierto ul{display:block}
+  .wa-grupo li{display:flex;gap:8px;align-items:center;padding:4px 0;border-top:1px solid var(--linea)}
+  .wa-grupo li span{flex:1}
   .wa-vacio{padding:40px;text-align:center;color:var(--tinta-3)}
   .wa-nota{font-size:13px;color:var(--tinta-2);background:var(--lila-suave);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+  /* ---------- ventana de decisión ---------- */
+  .dc{max-width:640px}
+  .modal:has(.dc){max-width:680px}
+  .dc .dc-tipo{font:600 10.5px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)}
+  .dc h2{margin:2px 0 6px}
+  .dc .preg{font-size:14px;color:var(--tinta-2);margin:0 0 12px}
+  .dc-lados{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+  .dc-lado{border:1px solid var(--linea);border-radius:12px;padding:10px 12px;background:#fff}
+  .dc-lado h4{margin:0 0 6px;font:700 11px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)}
+  .dc-lado.web h4{color:var(--acento)} .dc-lado.percha h4{color:var(--ok)}
+  .dc-lado .grande{font:800 22px var(--f-mono)}
+  .dc-lado .val{font-size:14px;font-weight:600}
+  .dc table{width:100%;border-collapse:collapse;font-size:12.5px}
+  .dc th{font:600 10.5px var(--f-mono);text-transform:uppercase;letter-spacing:.05em;color:var(--tinta-3);text-align:left;padding:4px 6px;border-bottom:1px solid var(--linea)}
+  .dc td{padding:5px 6px;border-bottom:1px solid var(--linea)}
+  .dc td.n{text-align:right;font-family:var(--f-mono)}
+  .dc tr.dif td{background:var(--aviso-fondo)}
+  .dc .tabla{max-height:240px;overflow:auto;border:1px solid var(--linea);border-radius:10px;margin-bottom:12px;background:#fff}
+  .dc-ops{display:flex;flex-direction:column;gap:7px;margin-top:6px}
+  .dc-op{display:flex;gap:12px;align-items:center;text-align:left;border:1px solid var(--linea);background:#fff;border-radius:12px;padding:10px 13px;cursor:pointer;font:500 13px var(--f-ui);color:var(--tinta)}
+  .dc-op:hover{border-color:var(--acento);background:var(--lila-suave)}
+  .dc-op.pri{border-color:var(--acento);background:var(--lila-suave)}
+  .dc-op .ic{width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--lila);font-size:15px;flex:none}
+  .dc-op b{display:block;font-size:13.5px}
+  .dc-op small{color:var(--tinta-3);font-size:12px}
+  .dc-op[disabled]{opacity:.5;cursor:default}
+  .dc-cands{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;margin:6px 0 4px}
+  .dc-cand{border:1px solid var(--linea);background:#fff;border-radius:10px;padding:7px 9px;text-align:left;cursor:pointer;font:500 12.5px var(--f-ui)}
+  .dc-cand:hover{border-color:var(--ok);background:var(--ok-fondo)}
+  .dc-cand small{display:block;color:var(--tinta-3);font-size:11px}
+  .dc-cand.sug{border-color:var(--ok)}
+  .dc-sub{font:700 11px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3);margin:12px 0 2px}
+  .dc-pie{display:flex;gap:8px;flex-wrap:wrap;justify-content:space-between;margin-top:14px;padding-top:12px;border-top:1px solid var(--linea)}
+  .dc-pie .izq,.dc-pie .der{display:flex;gap:6px;flex-wrap:wrap}
+  .dc-fin{text-align:center;padding:26px 10px 10px}
+  .dc-fin .marca{width:64px;height:64px;margin:0 auto 12px;border-radius:50%;display:grid;place-items:center;animation:sy-pop .5s cubic-bezier(.2,1.5,.4,1) both}
+  .dc-fin.bien .marca{background:var(--ok)} .dc-fin.mal .marca{background:var(--error);animation:sy-pop .4s ease-out both,sy-temblor .45s .3s}
+  .dc-fin svg path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:30;stroke-dashoffset:30;animation:sy-trazo .4s .2s ease-out forwards}
+  .dc-fin b{font-size:15px} .dc-fin.mal b{color:var(--error)}
+  .dc-fin p{font-size:13px;color:var(--tinta-2);margin:6px 0 0}
+  @media (max-width:640px){.dc-lados{grid-template-columns:1fr}.wa-it{flex-direction:column;align-items:stretch}.wa-it .acc{justify-content:flex-start}}
 </style>
 </head>
 <body data-page="web-revisar" data-etq="Conexiones" data-title="Web para revisar" data-subtitle="Lo que no coincide entre Tienda Nube y Percha. Tienda Nube manda: lo que se corrige en la web llega solo.">
 <main class="app">
-  <div class="wa-nota" id="estado">Buscando…</div>
+  <div class="sy" id="sy">
+    <svg class="sy-anim" viewBox="0 0 178 54" aria-hidden="true">
+      <path class="via" d="M44 27H134"/>
+      <path class="flujo" d="M44 22H134"/><path class="flujo b" d="M44 32H134"/>
+      <circle class="onda" cx="89" cy="27" r="12"/>
+      <g class="medio ok"><circle cx="89" cy="27" r="13"/><path d="M83 27.5l4 4 8-8.5"/></g>
+      <g class="medio mal"><circle cx="89" cy="27" r="13"/><path d="M84 22l10 10M94 22l-10 10"/></g>
+      <circle class="nodo" cx="24" cy="27" r="20"/><text class="nodo-t" x="24" y="27">TN</text>
+      <circle class="nodo" cx="154" cy="27" r="20"/><text class="nodo-t" x="154" y="27">P</text>
+    </svg>
+    <div class="sy-txt"><b id="sy-t">Mirando la conexión…</b><span id="sy-s"></span><div class="sy-barra"><i id="sy-b"></i></div></div>
+    <button class="btn primario" id="sy-ya">Sincronizar ahora</button>
+  </div>
   <div class="wa-cats" id="cats"></div>
   <div class="wa-barra">
     <div class="buscador" style="min-width:260px;flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar prenda, código, color…" autocomplete="off"></div>
@@ -34,15 +136,16 @@
   <div id="lista"><div class="wa-vacio">Buscando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../shared/supabase.js?v=202612011743"></script>
-<script src="../shell/shell.js?v=202612011743"></script>
-<script src="../shared/cruce.js?v=202612011743"></script>
+<script src="../shared/supabase.js?v=202611122356"></script>
+<script src="../shell/shell.js?v=202611122356"></script>
+<script src="../shared/cruce.js?v=202611181400"></script>
 <script>
-// Percha · Web para revisar (sql/159-160, 01/12/2026). Las alertas las deja la lectura automática Tienda Nube → Percha cada
-// 30 minutos. «Ya lo revisé» = no vuelve a avisar lo mismo. Los botones (conectar, crear, decidir stock) la marcan resuelta: si
-// en la próxima lectura el problema sigue, vuelve a aparecer sola.
+// Percha · Web para revisar (sql/159-162, 01/12/2026). Las alertas las deja la lectura automática Tienda Nube → Percha (cada
+// 30 minutos, o al tocar «Sincronizar ahora»). Cada alerta se decide en una ventana con la duda a la vista (web vs Percha) y
+// botones de un toque (web_alerta_decidir). Lo que pide un cambio más fino abre la ficha o la publicación en Tienda Nube.
+// «Ya lo revisé» = no vuelve a avisar lo mismo. Lo resuelto con un botón vuelve a aparecer solo si en la próxima lectura sigue.
 APP.ready.then(async () => {
-  const { fmt, esc, $, $$, toast, confirmar, mensajeError } = APP, e = APP.empresa.id;
+  const { fmt, esc, $, $$, toast, modal, mensajeError } = APP, e = APP.empresa.id;
   if (!APP.esAdmin) { $('main').innerHTML = '<div class="card"><p>Solo administración revisa la conexión con la web.</p></div>'; return; }
   const TIPOS = {
     lectura_web: 'La lectura de la web falló', pedido_sin_descontar: 'Pedidos de la web que no descontaron stock', stock_a_decidir: 'Stock distinto al conectar',
@@ -50,72 +153,277 @@ APP.ready.then(async () => {
     oferta_mal_cargada: 'Ofertas mal cargadas en la web', oferta_solo_percha: 'Ofertas que están solo en Percha', codigo_distinto: 'Código distinto',
     sin_lugar_en_la_web: 'Stock sin lugar en la web', nombre_distinto: 'Talle o color escrito distinto' };
   const ORDEN = Object.keys(TIPOS);
-  const { data: cxs } = await sb.from('conexiones').select('id').eq('empresa_id', e).eq('canal', 'tiendanube').limit(1);
-  const cx = (cxs || [])[0]?.id;
+  const pesos = n => n == null ? '—' : fmt.pesos(n);
   let A = [], filtro = null;
+
+  // =============== sincronización (animación TN ⇄ Percha) ===============
+  const SY = $('#sy');
+  function sy(estado, titulo, sub, anim) {
+    SY.className = 'sy ' + estado + (anim ? ' ' + anim : '');
+    $('#sy-t').textContent = titulo; $('#sy-s').textContent = sub || '';
+    $('#sy-ya').disabled = estado === 'leyendo';
+    $('#sy-ya').textContent = estado === 'leyendo' ? 'Sincronizando…' : estado === 'error' ? 'Reintentar' : 'Sincronizar ahora';
+  }
+  const hace = d => { if (!d) return ''; const m = Math.round((Date.now() - new Date(d)) / 60000); return m < 1 ? 'recién' : m < 60 ? `hace ${m} min` : fmt.fechaHora(d); };
+  function pintarEstado(s) {
+    if (!s) { sy('', 'Sin datos de la conexión'); return; }
+    const l = s.lectura || {}, st = s.stock || {};
+    const subStock = st.fin ? ` · Stock a la web: ${st.ok ? 'al día' : 'con errores'} (${hace(st.fin)})` : '';
+    if (l.estado === 'leyendo') { sy('leyendo', 'Sincronizando con Tienda Nube…', `Leyendo la página ${l.pagina || 1} de la web${subStock}`); barra(l.pagina); return true; }
+    if (l.estado === 'error') { sy('error', 'La última sincronización falló', `${l.error || 'La web no respondió'} (${fmt.fechaHora(l.fin)}). Se reintenta sola en 5 minutos.${subStock}`); return; }
+    sy('ok', 'Sincronizado con Tienda Nube', `Última lectura ${hace(s.ultima_ok || l.fin)} · se repite sola cada 30 minutos${subStock}`);
+  }
+  // la web tiene ~6 páginas de 200 publicaciones: la barra es orientativa
+  const barra = p => { $('#sy-b').style.width = Math.min(95, ((p || 1) / 6) * 90) + '%'; };
+  let sincronizando = false;
+  async function estado(seguir) {
+    const { data } = await sb.rpc('web_estado_sync');
+    const leyendo = pintarEstado(data);
+    // si la está leyendo el proceso automático, la acompaño (y la apuro) para mostrar cómo termina
+    if (leyendo && seguir && !sincronizando) sincronizar(data.lectura.id);
+  }
+  async function sincronizar(lecturaYa) {
+    if (sincronizando) return; sincronizando = true;
+    try {
+      let id = lecturaYa;
+      if (!id) {
+        sy('leyendo', 'Sincronizando con Tienda Nube…', 'Pidiendo la primera página de la web'); barra(0.3);
+        const { data, error } = await sb.rpc('web_sincronizar_ahora'); if (error) throw error; id = data.lectura;
+      }
+      const t0 = Date.now();
+      for (;;) {
+        await new Promise(r => setTimeout(r, 2000));
+        const { data: r, error } = await sb.rpc('web_sincronizar_paso', { p_lectura: id }); if (error) throw error;
+        if (r.estado === 'leyendo') { if (r.pagina) { sy('leyendo', 'Sincronizando con Tienda Nube…', `Leyendo la página ${r.pagina} de la web${r.reintento ? ' (la web pidió esperar, reintento ' + r.reintento + ')' : ''}`); barra(r.pagina); } }
+        else if (r.estado === 'listo') {
+          $('#sy-b').style.width = '100%';
+          const ap = r.aplicado || {}, hechos = Object.values(ap.resumen || {}).reduce((a, b) => a + b, 0);
+          await cargar();
+          const imp = A.filter(a => a.prioridad < 3).length;
+          sy('ok', hechos ? `Sincronizado: ${fmt.num(hechos)} ${hechos === 1 ? 'cambio traído' : 'cambios traídos'} de la web` : 'Sincronizado: todo coincide con Tienda Nube',
+            `${fmt.num(r.publicaciones || 0)} publicaciones, ${fmt.num(r.opciones || 0)} talle·color leídos · ${imp ? imp + ' para revisar' : 'nada importante para revisar'}`, 'exito');
+          break;
+        } else { throw new Error(r.error || 'La lectura de la web falló'); }
+        if (Date.now() - t0 > 8 * 60000) throw new Error('La web tardó demasiado: se sigue leyendo sola en segundo plano');
+      }
+    } catch (err) {
+      sy('error', 'No se pudo sincronizar', mensajeError(err) + '. Se reintenta sola en unos minutos.', 'fallo');
+    } finally { sincronizando = false; }
+  }
+  $('#sy-ya').onclick = () => sincronizar();
+
+  // =============== lista ===============
   async function cargar() {
-    const [{ data, error }, { data: lec }] = await Promise.all([
-      sb.from('web_alertas').select('*').eq('empresa_id', e).eq('estado', 'abierta').order('prioridad').order('creada'),
-      sb.from('maestro_lecturas').select('estado,fin,inicio').eq('empresa_id', e).order('id', { ascending: false }).limit(1)]);
+    const { data, error } = await sb.from('web_alertas').select('*').eq('empresa_id', e).eq('estado', 'abierta').order('prioridad').order('creada');
     if (error) { $('#lista').innerHTML = `<div class="wa-vacio">No pude leer las alertas: ${esc(mensajeError(error))}</div>`; return; }
-    A = data || [];
-    const l = (lec || [])[0];
-    $('#estado').innerHTML = l ? (l.estado === 'leyendo' ? `Leyendo la web ahora (empezó ${fmt.fechaHora(l.inicio)})…` : l.estado === 'listo' ? `Última lectura de la web: <b>${fmt.fechaHora(l.fin)}</b>. Se lee sola cada 30 minutos.` : `La última lectura falló (${fmt.fechaHora(l.fin)}): se reintenta sola.`) : 'Todavía no se leyó la web.';
-    pintar();
+    A = data || []; pintar();
   }
+  // «color «Batik aqua» = «Aqua»» → web «Batik aqua» = Percha «Aqua»
+  const parHtml = par => esc(par || '').replace(/(talle|color) «([^»]*)» = «([^»]*)»/g, (m, t, w, p) => `${t}: en la web <span class="par-w">${w}</span> = en Percha <span class="par-p">${p}</span>`);
   function pintar() {
-    const info = $('#ver-info').checked, q = APP.normalizar ? APP.normalizar($('#q').value) : $('#q').value.toLowerCase();
-    const vis = A.filter(a => info || a.prioridad < 3);
+    const info = $('#ver-info').checked, q = norm($('#q').value);
+    const vis = A.filter(a => info || a.prioridad < 3 || filtro === a.tipo);
     const cuenta = t => vis.filter(a => a.tipo === t).length;
-    $('#cats').innerHTML = ORDEN.filter(t => cuenta(t)).map(t => { const p = (vis.find(a => a.tipo === t) || {}).prioridad || 2; return `<button class="wa-cat p${p}${filtro === t ? ' on' : ''}" data-t="${t}"><b>${fmt.num(cuenta(t))}</b>${esc(TIPOS[t])}</button>`; }).join('');
+    $('#cats').innerHTML = ORDEN.filter(t => cuenta(t)).map(t => { const p = (vis.find(a => a.tipo === t) || {}).prioridad || 2; return `<button class="wa-cat p${p}${filtro === t ? ' on' : ''}" data-t="${t}"><b>${fmt.num(cuenta(t))}</b>${esc(TIPOS[t])}</button>`; }).join('')
+      + (!info && A.some(a => a.prioridad >= 3) ? `<button class="wa-cat p3" data-info><b>${fmt.num(A.filter(a => a.prioridad >= 3).length)}</b>Informativas (no cambian nada)</button>` : '');
     $$('[data-t]').forEach(b => b.onclick = () => { filtro = filtro === b.dataset.t ? null : b.dataset.t; pintar(); });
-    const lista = vis.filter(a => (!filtro || a.tipo === filtro) && (!q || (a.titulo + ' ' + (a.detalle || '')).toLowerCase().includes(q)))
+    const bi = $('[data-info]'); if (bi) bi.onclick = () => { $('#ver-info').checked = true; filtro = 'nombre_distinto'; pintar(); };
+    const lista = vis.filter(a => (!filtro || a.tipo === filtro) && (!q || norm(a.titulo + ' ' + (a.detalle || '') + ' ' + ((a.datos || {}).par || '')).includes(q)))
       .sort((x, y) => x.prioridad - y.prioridad || ORDEN.indexOf(x.tipo) - ORDEN.indexOf(y.tipo) || String(x.titulo).localeCompare(y.titulo));
-    if (!lista.length) { $('#lista').innerHTML = `<div class="wa-vacio">${A.length ? 'Nada con ese filtro.' : '✓ Todo coincide entre Tienda Nube y Percha.'}</div>`; return; }
-    $('#lista').innerHTML = lista.slice(0, 300).map(a => `<div class="wa-it p${a.prioridad}">
-      <div class="wa-tipo">${esc(TIPOS[a.tipo] || a.tipo)}</div><h3>${esc(a.titulo)}</h3><p>${esc(a.detalle || '')}</p>
-      <div class="wa-acc">${acciones(a)}<button class="btn chico" data-ok="${a.id}" title="No vuelve a avisar lo mismo">Ya lo revisé</button></div></div>`).join('')
-      + (lista.length > 300 ? `<div class="wa-vacio">Y ${fmt.num(lista.length - 300)} más: usá el buscador o los filtros.</div>` : '');
-    $$('[data-ok]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('web_alerta_descartar', { p_id: +b.dataset.ok }); if (error) { toast(mensajeError(error), 'error'); b.disabled = false; return; } A = A.filter(x => x.id !== +b.dataset.ok); pintar(); refrescarPendientes(); });
-    $$('[data-acc]').forEach(b => b.onclick = () => accion(b.dataset.acc, A.find(x => x.id === +b.dataset.id), b));
+    if (!lista.length) { $('#lista').innerHTML = `<div class="wa-vacio">${A.filter(a => info || a.prioridad < 3).length ? 'Nada con ese filtro.' : '✓ Nada importante para revisar: todo coincide entre Tienda Nube y Percha.'}</div>`; return; }
+    // las «escrito distinto» van agrupadas por par (se deciden todas juntas)
+    const sueltas = lista.filter(a => a.tipo !== 'nombre_distinto' || !(a.datos || {}).par);
+    const grupos = new Map();
+    lista.filter(a => a.tipo === 'nombre_distinto' && (a.datos || {}).par).forEach(a => { const k = a.datos.par; if (!grupos.has(k)) grupos.set(k, []); grupos.get(k).push(a); });
+    let html = sueltas.slice(0, 250).map(a => `<div class="wa-it p${a.prioridad}" data-it="${a.id}"><div class="cuerpo">
+      <div class="wa-tipo">${esc(TIPOS[a.tipo] || a.tipo)}</div><h3>${esc(a.titulo)}</h3><p>${esc(a.detalle || '')}</p></div>
+      <div class="acc"><button class="btn chico primario" data-dec="${a.id}">Decidir</button><button class="btn chico" data-ign="${a.id}" title="No vuelve a avisar lo mismo">Ya lo revisé</button></div></div>`).join('');
+    html += [...grupos].sort((x, y) => y[1].length - x[1].length).slice(0, 150).map(([par, al]) => `<div class="wa-grupo" data-par="${esc(par)}">
+      <div class="wa-tipo" style="font:600 10.5px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)">Talle o color escrito distinto · ${al.length} ${al.length === 1 ? 'opción' : 'opciones'}</div>
+      <div class="fila"><div class="par">${parHtml(par)}</div>
+        <button class="btn chico primario" data-mismo="${al[0].id}">Sí, es lo mismo${al.length > 1 ? ' (las ' + al.length + ')' : ''}</button>
+        <button class="btn chico" data-ver>Ver cuáles</button></div>
+      <ul>${al.map(a => `<li><span>${esc(a.titulo)}</span><button class="btn chico" data-dec="${a.id}">Es otra cosa…</button></li>`).join('')}</ul></div>`).join('');
+    if (sueltas.length > 250) html += `<div class="wa-vacio">Y ${fmt.num(sueltas.length - 250)} más: usá el buscador o los filtros.</div>`;
+    $('#lista').innerHTML = html;
+    $$('[data-dec]').forEach(b => b.onclick = () => decidir(+b.dataset.dec));
+    $$('[data-ign]').forEach(b => b.onclick = () => rapido(+b.dataset.ign, 'ignorar', b));
+    $$('[data-mismo]').forEach(b => b.onclick = () => rapido(+b.dataset.mismo, 'es_lo_mismo', b));
+    $$('[data-ver]').forEach(b => b.onclick = () => { const g = b.closest('.wa-grupo'); g.classList.toggle('abierto'); b.textContent = g.classList.contains('abierto') ? 'Ocultar' : 'Ver cuáles'; });
   }
-  const ficha = a => a.producto_id ? `<a class="btn chico" href="../catalogo/producto.html?id=${a.producto_id}">Abrir la ficha</a>` : '';
-  function acciones(a) {
-    const b = (acc, txt, pri) => `<button class="btn chico${pri ? ' primario' : ''}" data-acc="${acc}" data-id="${a.id}">${txt}</button>`;
+  const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+  // saca de la lista lo que se cerró (con la animación de salida)
+  function quitar(ids) {
+    const set = new Set(ids);
+    const fuera = A.filter(a => set.has(a.id));
+    A = A.filter(a => !set.has(a.id));
+    const els = fuera.map(a => $(`[data-it="${a.id}"]`)).filter(Boolean);
+    fuera.forEach(a => { if (a.tipo === 'nombre_distinto' && a.datos && a.datos.par && !A.some(x => x.tipo === 'nombre_distinto' && x.datos && x.datos.par === a.datos.par)) { const g = $$('[data-par]').find(x => x.dataset.par === a.datos.par); if (g) els.push(g); } });
+    els.forEach(el => el.classList.add('sale'));
+    setTimeout(pintar, els.length ? 360 : 0);
+    if (window.PENDIENTES) PENDIENTES.refrescar();
+  }
+  // botón directo de la lista (sin ventana)
+  async function rapido(id, accion, btn) {
+    btn.disabled = true;
+    const a = A.find(x => x.id === id);
+    const { data, error } = await sb.rpc('web_alerta_decidir', { p_id: id, p_accion: accion, p_datos: {} });
+    if (error) { toast(mensajeError(error), 'error'); btn.disabled = false; return; }
+    if (accion === 'es_lo_mismo') { quitar(A.filter(x => x.tipo === 'nombre_distinto' && x.datos && a.datos && x.datos.par === a.datos.par).map(x => x.id)); toast(`Listo: ${data && data.n ? data.n : 1} marcadas como lo mismo`); }
+    else { quitar([id]); toast('Listo: no vuelve a avisar'); }
+  }
+
+  // =============== ventana de decisión ===============
+  async function decidir(id) {
+    const a = A.find(x => x.id === id); if (!a) return;
+    const m = modal(`<div class="dc"><div class="dc-tipo">${esc(TIPOS[a.tipo] || a.tipo)}</div><h2>${esc(a.titulo)}</h2><div class="wa-vacio" style="padding:24px">Buscando el detalle…</div></div>`);
+    const { data: d, error } = await sb.rpc('web_alerta_detalle', { p_id: id });
+    if (!m.isConnected) return;
+    if (error || !d) { $('.dc', m).innerHTML += `<p style="color:var(--error)">${esc(error ? mensajeError(error) : 'La alerta ya no existe')}</p>`; return; }
+    const op = d.opcion || {}, pr = d.producto || {}, web = d.web || [], pe = d.percha || [];
+    const pub = op.pub || (web[0] || {}).pub || a.publicacion_ext;
+    const linkTN = pub && d.tn_admin ? d.tn_admin + pub : null;
+    const opciones = [];   // [icono, título, explicación, acción, datos, principal]
+    const O = (ic, t, s, acc, datos, pri) => opciones.push({ ic, t, s, acc, datos: datos || {}, pri });
+    const valores = o => (o.valores || []).join(' / ') || '(sin talle ni color)';
+    const vNom = v => [v.talle, v.color].filter(Boolean).join(' · ') || 'sin talle ni color';
+    let cuerpo = '', preg = '';
+    const lados = (w, p) => `<div class="dc-lados"><div class="dc-lado web"><h4>En la web</h4>${w}</div><div class="dc-lado percha"><h4>En Percha</h4>${p}</div></div>`;
+    const tablaPercha = (marcar) => pe.length ? `<div class="tabla"><table><tr><th>Talle · color</th><th style="text-align:right">Stock</th><th style="text-align:right">Precio</th><th>Web</th></tr>${pe.map(v => `<tr class="${marcar && marcar(v) ? 'dif' : ''}"><td>${esc(vNom(v))}${v.activa ? '' : ' <small>(apagado)</small>'}</td><td class="n">${fmt.num(v.stock)}</td><td class="n">${pesos(v.precio)}</td><td>${v.conectada ? '✓' : '—'}</td></tr>`).join('')}</table></div>` : '';
+    const tablaWeb = (marcar) => web.length ? `<div class="tabla"><table><tr><th>Opción de la web</th><th style="text-align:right">Stock</th><th style="text-align:right">Precio</th><th style="text-align:right">Oferta</th></tr>${web.map(o => `<tr class="${marcar && marcar(o) ? 'dif' : ''}"><td>${esc(valores(o))}${o.visible ? '' : ' <small>(oculta)</small>'}${web.some(x => x.pub !== o.pub) ? '<br><small>' + esc(o.pub_nombre) + '</small>' : ''}</td><td class="n">${o.stock == null ? '∞' : fmt.num(o.stock)}</td><td class="n">${pesos(o.precio)}</td><td class="n">${o.oferta ? pesos(o.oferta) : ''}</td></tr>`).join('')}</table></div>` : '';
+    // candidatos de Percha para conectar una opción de la web (los de la misma prenda; los que coinciden, primero)
+    const candidatos = () => {
+      const t = norm(op.talle), c = norm(op.color);
+      const pts = v => (t && norm(v.talle) && (norm(v.talle).includes(t) || t.includes(norm(v.talle))) ? 2 : 0) + (c && norm(v.color) && (norm(v.color).includes(c) || c.includes(norm(v.color))) ? 2 : 0) - (v.conectada ? 1 : 0);
+      const l = pe.slice().sort((x, y) => pts(y) - pts(x));
+      return l.length ? `<div class="dc-sub">Es este talle·color de Percha${pr.nombre ? ' (' + esc(pr.nombre) + ')' : ''}:</div><div class="dc-cands">${l.map(v => `<button class="dc-cand${pts(v) >= 2 ? ' sug' : ''}" data-con="${v.id}">${esc(vNom(v))}<small>stock ${fmt.num(v.stock)}${v.conectada ? ' · ya tiene otra opción' : ''}</small></button>`).join('')}</div>` : '';
+    };
+    let conCands = false;
     switch (a.tipo) {
-      case 'stock_a_decidir': return b('vale_web', 'Vale el stock de la web', true) + b('vale_percha', 'Vale el de Percha');
-      case 'prenda_nueva': return b('crear', 'Crear en Percha', true);
-      case 'opcion_sin_conectar': case 'codigo_distinto': case 'nombre_distinto': return b('conectar', 'Conectar a mano…', a.tipo === 'opcion_sin_conectar') + ficha(a);
-      case 'pedido_sin_descontar': return '<a class="btn chico" href="../caja/ventas.html">Ver ventas</a>';
-      default: return ficha(a);
+      case 'stock_a_decidir': {
+        const v = pe.find(x => x.id === a.variante_id) || {};
+        preg = 'Al conectar esta opción, la web y Percha tenían distinto stock. ¿Cuál es el real?';
+        cuerpo = lados(`<div class="val">${esc(valores(op))}</div><div class="grande">${op.stock == null ? '—' : fmt.num(op.stock)}</div>`, `<div class="val">${esc(vNom(v))}</div><div class="grande">${fmt.num(v.stock)}</div>`);
+        O('🌐', `Vale la web: ${op.stock == null ? '—' : fmt.num(op.stock)}`, 'Percha toma el stock de Tienda Nube (queda anotado como ajuste)', 'vale_web', null, true);
+        O('🏷️', `Vale Percha: ${fmt.num(v.stock)}`, 'Se manda el stock de Percha a la web', 'vale_percha');
+        break;
+      }
+      case 'opcion_sin_conectar': case 'codigo_distinto': {
+        preg = a.tipo === 'codigo_distinto' ? 'El código de la web no coincide con el de Percha. ¿A qué talle·color corresponde esta opción?' : 'Esta opción de la web no está conectada a ningún talle·color de Percha, así que sus ventas no descuentan stock. ¿Qué es en Percha?';
+        cuerpo = lados(`<div class="val">${esc(op.pub_nombre || a.titulo)}</div><div>${esc(valores(op))} · código ${esc(op.sku || '—')}</div><div>stock ${op.stock == null ? '—' : fmt.num(op.stock)} · ${pesos(op.precio)}${op.visible ? '' : ' · <b>oculta</b>'}</div>`,
+          pr.id ? `<div class="val">${esc(pr.codigo + ' ' + pr.nombre)}</div><div>${pe.length} talle·color</div>` : '<div class="val">No encontré la prenda</div><div>Elegila con «Buscar en otra prenda»</div>');
+        conCands = true;
+        if (pr.id) O('➕', 'Es un talle·color nuevo: crearlo en Percha', `Se crea «${valores(op)}» en ${pr.nombre} con el stock de la web (${op.stock == null ? 0 : fmt.num(op.stock)}) y queda conectado`, 'crear_variante', { producto_id: pr.id }, !pe.length);
+        O('🔎', 'Buscar en otra prenda…', 'Si es un talle·color de otra prenda de Percha', 'buscar');
+        break;
+      }
+      case 'prenda_nueva': {
+        preg = 'Esta prenda está en la web y no en Percha.';
+        cuerpo = tablaWeb();
+        O('➕', 'Crearla en Percha', 'Con sus talles, colores, precio y el stock de la web; queda conectada', 'crear_prenda', null, true);
+        O('🔎', 'Ya existe en Percha: conectarla…', 'Abre «Cruce de productos» para elegir el talle·color de cada opción', 'ir', { href: 'cruce.html' });
+        break;
+      }
+      case 'nombre_distinto': {
+        const v = pe.find(x => x.id === a.variante_id) || {};
+        preg = 'Está conectada, pero escrita distinto. Percha no se renombra: si es lo mismo, no hace falta nada.';
+        cuerpo = lados(`<div class="val">${esc(valores(op))}</div><small>${esc(op.pub_nombre || '')}</small>`, `<div class="val">${esc(vNom(v))}</div><small>${esc(pr.nombre || '')}</small>`);
+        O('✓', d.mismo_par > 1 ? `Es lo mismo (y las otras ${d.mismo_par - 1} con el mismo par)` : 'Es lo mismo', (a.datos && a.datos.par) || '', 'es_lo_mismo', null, true);
+        conCands = true;
+        break;
+      }
+      case 'precios_distintos_web': {
+        preg = 'En la web la misma prenda tiene precios distintos según el talle o color. ¿Está bien así?';
+        const pv = new Map(pe.map(v => [v.id, v]));
+        cuerpo = `<div class="tabla"><table><tr><th>Opción de la web</th><th style="text-align:right">Web</th><th style="text-align:right">Percha</th></tr>${web.filter(o => o.visible).map(o => { const v = pv.get(o.variante_id); const dif = v && +v.precio !== +o.precio; return `<tr class="${dif ? 'dif' : ''}"><td>${esc(valores(o))}</td><td class="n">${pesos(o.precio)}</td><td class="n">${v ? pesos(v.precio) : '—'}</td></tr>`; }).join('')}</table></div>`;
+        O('✓', 'Están bien: cada talle·color con su precio', 'Percha copia el precio de la web de cada uno (lo marcado en amarillo)', 'aceptar_precios_web', null, true);
+        O('🌐', 'Es un error: lo corrijo en Tienda Nube', 'Abre la publicación; al guardar, llega sola en la próxima sincronización', 'tn');
+        break;
+      }
+      case 'oferta_mal_cargada': {
+        preg = 'En la web la «oferta» es igual o más cara que el precio: no es una oferta. Percha no la toma.';
+        cuerpo = lados(`<div class="val">${esc(valores(op))}</div><div>precio <b>${pesos(op.precio)}</b></div><div>oferta <b style="color:var(--error)">${pesos(op.oferta)}</b></div>`, `<div class="val">${esc(pr.nombre || '')}</div><div>precio <b>${pesos(pr.precio)}</b></div><div>sin oferta</div>`);
+        O('🌐', 'Corregirla en Tienda Nube', 'Abre la publicación: borrá la oferta o poné una más barata que el precio', 'tn', null, true);
+        O('✓', 'Ya la corregí', 'Se cierra; si sigue mal, vuelve a avisar en la próxima sincronización', 'ya_corregido');
+        break;
+      }
+      case 'oferta_solo_percha': {
+        const of = d.ofertas || [], pv = new Map(pe.map(v => [v.id, v]));
+        preg = 'En Percha tiene oferta «local y web», pero en Tienda Nube no tiene oferta. ¿Qué hacemos?';
+        cuerpo = `<div class="tabla"><table><tr><th>Talle · color</th><th>Promoción</th><th style="text-align:right">Precio</th><th style="text-align:right">Oferta</th></tr>${of.map(o => { const v = pv.get(o.variante_id); return `<tr><td>${esc(v ? vNom(v) : 'toda la prenda')}</td><td>${esc(o.promo)}</td><td class="n">${pesos(v ? v.precio : pr.precio)}</td><td class="n">${pesos(o.precio)}</td></tr>`; }).join('')}</table></div>`;
+        O('🏷️', 'Dejarla solo para el local', 'Pasa a «Ofertas · solo local»: la caja la cobra con oferta, la web no', 'oferta_solo_local', null, true);
+        O('✕', 'Sacar la oferta de Percha', 'Vuelve al precio normal también en el local', 'sacar_oferta_percha');
+        O('🌐', 'La cargo en Tienda Nube', 'Abre la publicación; cuando la guardes, llega sola', 'tn');
+        break;
+      }
+      case 'pedido_sin_descontar': {
+        const p = d.pedido || {};
+        preg = 'Este pedido de la web tiene productos que no descontaron stock en Percha (no estaban conectados).';
+        cuerpo = `<div class="tabla"><table><tr><th>Producto del pedido #${esc(p.numero || a.clave)}</th><th style="text-align:right">Cant.</th></tr>${(p.lineas || []).map(l => `<tr><td>${esc((l.name || '') + (l.variant_values ? ' · ' + [].concat(l.variant_values).join(' / ') : ''))}</td><td class="n">${fmt.num(l.quantity)}</td></tr>`).join('')}</table></div>`;
+        if (p.venta) O('🧾', `Ver la venta #${p.venta}`, 'Desde la venta se corrige el talle·color', 'ir', { href: '../caja/ventas.html' }, true);
+        O('✓', 'Ya lo corregí', 'Se cierra el aviso', 'ya_corregido');
+        break;
+      }
+      case 'sin_lugar_en_la_web': {
+        const v = pe.find(x => x.id === a.variante_id) || {};
+        preg = 'Esta opción ya no está en la web y en Percha queda stock: no se ofrece online.';
+        cuerpo = lados('<div class="val">No está</div><small>la borraron u ocultaron en Tienda Nube</small>', `<div class="val">${esc(vNom(v))}</div><div class="grande">${fmt.num(v.stock)}</div>`);
+        O('🌐', 'La agrego en Tienda Nube', 'Abre la prenda en Tienda Nube', 'tn', null, true);
+        O('✓', 'Está bien: queda solo para el local', 'Se cierra el aviso', 'ignorar');
+        break;
+      }
+      case 'lectura_web': {
+        preg = a.detalle || 'La lectura de la web falló.';
+        O('↻', 'Sincronizar ahora', 'Vuelve a leer Tienda Nube', 'sync', null, true);
+        break;
+      }
+      default: preg = a.detalle || '';
+    }
+    const ops = opciones.map((o, i) => `<button class="dc-op${o.pri ? ' pri' : ''}" data-i="${i}"><span class="ic">${o.ic}</span><span><b>${esc(o.t)}</b><small>${esc(o.s)}</small></span></button>`).join('');
+    $('.dc', m).innerHTML = `<div class="dc-tipo">${esc(TIPOS[a.tipo] || a.tipo)}</div><h2>${esc(a.titulo)}</h2><p class="preg">${esc(preg)}</p>${cuerpo}
+      ${conCands ? candidatos() : ''}<div class="dc-ops">${ops}</div>
+      <div class="dc-pie"><div class="izq">${pr.id ? `<a class="btn chico" href="../catalogo/producto.html?id=${pr.id}">Abrir la ficha</a>` : ''}${linkTN ? `<a class="btn chico" href="${esc(linkTN)}" target="_blank" rel="noopener">Abrir en Tienda Nube ↗</a>` : ''}</div>
+      <div class="der">${a.tipo !== 'lectura_web' ? '<button class="btn chico" data-x="ignorar" title="No vuelve a avisar lo mismo">Ya lo revisé</button>' : ''}<button class="btn chico" data-cerrar>Cerrar</button></div></div>`;
+    $('[data-cerrar]', m).onclick = () => m.cerrar();
+    const bx = $('[data-x]', m); if (bx) bx.onclick = () => aplicar('ignorar', {}, 'No vuelve a avisar lo mismo');
+    $$('[data-con]', m).forEach(b => b.onclick = () => aplicar('conectar', { variante_id: b.dataset.con, aunque_tenga_otra: pe.find(v => v.id === b.dataset.con)?.conectada || false }, 'Conectada: sus ventas descuentan stock de ese talle·color'));
+    $$('[data-i]', m).forEach(b => b.onclick = async () => {
+      const o = opciones[+b.dataset.i];
+      if (o.acc === 'tn') { if (linkTN) window.open(linkTN, '_blank', 'noopener'); else toast('No encontré la publicación en la web', 'error'); return; }
+      if (o.acc === 'ir') { location.href = o.datos.href; return; }
+      if (o.acc === 'sync') { m.cerrar(); sincronizar(); return; }
+      if (o.acc === 'buscar') {
+        const r = await CRUCE.elegir({ titulo: 'Conectar con un talle·color de Percha', sub: esc(op.pub_nombre || a.titulo) + ' · «' + esc(valores(op)) + '»', q: (pr.nombre || a.titulo || '').split('·')[0].replace(/[«»]/g, ' ').trim() });
+        if (!r || r === 'quitar') return;
+        return aplicar('conectar', { variante_id: r.variante.id, aunque_tenga_otra: true }, 'Conectada: sus ventas descuentan stock de ese talle·color');
+      }
+      aplicar(o.acc, o.datos, o.s);
+    });
+    // aplica la decisión con la animación de resultado (✓ verde o ✕ rojo)
+    async function aplicar(acc, datos, texto) {
+      $$('button', m).forEach(b => b.disabled = true);
+      const { data: r, error: err } = await sb.rpc('web_alerta_decidir', { p_id: a.id, p_accion: acc, p_datos: datos || {} });
+      const dc = $('.dc', m);
+      if (err) {
+        dc.insertAdjacentHTML('beforeend', `<div class="dc-fin mal"><div class="marca"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M9 9l12 12M21 9L9 21"/></svg></div><b>No se pudo</b><p>${esc(mensajeError(err))}</p></div>`);
+        $$('button', m).forEach(b => b.disabled = false);
+        setTimeout(() => { const f = $('.dc-fin.mal', m); if (f) f.remove(); }, 4500);
+        return;
+      }
+      if (acc === 'vale_web' || acc === 'vale_percha' || acc === 'conectar' || acc === 'crear_variante' || acc === 'crear_prenda') { if (window.empujarStock) empujarStock(); }
+      const extra = acc === 'es_lo_mismo' && r && r.n > 1 ? `${r.n} opciones marcadas` : acc === 'crear_prenda' && r && r.creada && r.creada.codigo ? 'Código ' + r.creada.codigo : acc === 'aceptar_precios_web' && r ? `${r.n} talle·color con el precio de la web` : (texto || '');
+      dc.innerHTML = `<div class="dc-fin bien"><div class="marca"><svg width="30" height="30" viewBox="0 0 30 30"><path d="M8 15.5l5 5 9-10"/></svg></div><b>Listo</b><p>${esc(extra)}</p></div>`;
+      const ids = acc === 'es_lo_mismo' ? A.filter(x => x.tipo === 'nombre_distinto' && x.datos && a.datos && x.datos.par === a.datos.par).map(x => x.id)
+        : acc === 'conectar' && a.opcion_ext ? A.filter(x => x.id === a.id || (x.opcion_ext && x.opcion_ext === a.opcion_ext)).map(x => x.id) : [a.id];
+      setTimeout(() => { m.cerrar(); quitar(ids); }, 1100);
     }
   }
-  async function accion(acc, a, btn) {
-    btn.disabled = true;
-    try {
-      if (acc === 'vale_web' || acc === 'vale_percha') {
-        const { error } = await sb.rpc('canal_decidir_stock', { p_variante: a.variante_id, p_vale: acc === 'vale_web' ? 'web' : 'percha' }); if (error) throw error;
-        if (window.empujarStock) empujarStock();
-      } else if (acc === 'crear') {
-        if (!await confirmar(`Crear «${a.titulo}» en Percha con sus talles, colores, precio y stock de la web.`, 'Crear')) { btn.disabled = false; return; }
-        const { data, error } = await sb.rpc('canal_crear_producto', { p_conexion: cx, p_producto_ext: a.publicacion_ext });
-        if (error) { if (/no está en el canal/i.test(error.message)) { toast('Todavía no está en la copia de la web: se completa sola en la próxima lectura (cada 30 min).', 'error'); btn.disabled = false; return; } throw error; }
-        toast('Creada en Percha' + (data && data.codigo ? ' con el código ' + data.codigo : ''));
-      } else if (acc === 'conectar') {
-        const { data: it } = await sb.from('canal_items').select('id,nombre,valores').eq('conexion_id', cx).eq('variante_ext', a.opcion_ext).maybeSingle();
-        if (!it) { toast('Todavía no está en la copia de la web: se completa sola en la próxima lectura (cada 30 min).', 'error'); btn.disabled = false; return; }
-        const r = await CRUCE.elegir({ titulo: 'Conectar con un talle·color de Percha', sub: esc(it.nombre) + ' · «' + esc(it.valores || '') + '»', q: (a.titulo || '').split('·')[0].replace(/[«»]/g, ' ').trim() });
-        if (!r || r === 'quitar') { btn.disabled = false; return; }
-        if (!await CRUCE.conectar(it.id, r.variante.id)) { btn.disabled = false; return; }
-        if (window.empujarStock) empujarStock();
-      }
-      await sb.rpc('web_alerta_resolver', { p_id: a.id });
-      A = A.filter(x => x.id !== a.id); pintar(); refrescarPendientes(); toast('Listo');
-    } catch (err) { toast(mensajeError(err), 'error'); btn.disabled = false; }
-  }
-  const refrescarPendientes = () => { if (window.PENDIENTES) PENDIENTES.refrescar(); };
-  $('#q').oninput = () => pintar(); $('#ver-info').onchange = () => pintar();
-  await cargar();
+
+  $('#q').oninput = () => pintar(); $('#ver-info').onchange = () => { if (!$('#ver-info').checked && filtro === 'nombre_distinto') filtro = null; pintar(); };
+  await Promise.all([cargar(), estado(true)]);
+  // el estado se refresca solo (la lectura automática corre cada 30 minutos)
+  setInterval(() => { if (!sincronizando && document.visibilityState === 'visible') estado(true); }, 60000);
 });
 </script>
 </body>

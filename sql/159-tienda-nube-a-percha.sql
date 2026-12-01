@@ -196,8 +196,11 @@ begin
     -- precio: SOLO si todo lo que está a la venta de la prenda tiene el MISMO precio en la web. Si la web tiene precios
     -- distintos para la misma prenda (unos colores a un precio y otros a otro), no se adivina cuál vale: alerta.
     if (select count(distinct (x->>'web')::numeric) from jsonb_array_elements(q.vs) x) > 1 then
+      -- (si ya se aceptaron «cada color con su precio», Percha coincide talle·color por talle·color y no hay nada que avisar)
+      if exists (select 1 from jsonb_array_elements(q.vs) x where coalesce((x->>'vprecio')::numeric, q.pprecio) is distinct from (x->>'web')::numeric) then
       alertas := alertas || jsonb_build_object('tipo', 'precios_distintos_web', 'clave', q.pid::text, 'prioridad', 2, 'producto_id', q.pid, 'titulo', q.codigo || ' ' || q.nombre,
         'detalle', 'En la web la misma prenda tiene precios distintos (' || (select string_agg(distinct '$' || (x->>'web'), ', ') from jsonb_array_elements(q.vs) x) || ') y en Percha vale $' || coalesce(q.pprecio::text, '—') || '. Unificalos en Tienda Nube o decime cuál vale.');
+      end if;
     else
       moda := (select (x->>'web')::numeric from jsonb_array_elements(q.vs) x limit 1);
       if moda is distinct from q.pprecio then
@@ -259,8 +262,9 @@ begin
 
   -- ---------- 4) otras cosas para revisar ----------
   -- stock distinto al conectar (Percha espera la decisión: «vale la web» o «vale Percha»)
-  for r in select ci.id, ci.variante_ext, ci.nombre, ci.valores, ci.variante_id from canal_items ci where ci.conexion_id = cx and ci.stock_a_decidir loop
-    alertas := alertas || jsonb_build_object('tipo', 'stock_a_decidir', 'clave', r.variante_ext, 'prioridad', 1, 'variante_id', r.variante_id, 'opcion_ext', r.variante_ext,
+  for r in select ci.id, ci.variante_ext, ci.nombre, ci.valores, ci.variante_id, ci.stock web_st, (select coalesce(sum(cantidad), 0) from stock where variante_id = ci.variante_id) percha_st
+           from canal_items ci where ci.conexion_id = cx and ci.stock_a_decidir loop
+    alertas := alertas || jsonb_build_object('tipo', 'stock_a_decidir', 'clave', r.variante_ext, 'prioridad', 1, 'variante_id', r.variante_id, 'opcion_ext', r.variante_ext, 'datos', jsonb_build_object('web', r.web_st, 'percha', r.percha_st),
       'titulo', r.nombre || ' · ' || coalesce(r.valores, ''), 'detalle', 'Al conectarla, la web y Percha tenían distinto stock: el stock de esta opción no se manda hasta que elijas cuál vale.');
   end loop;
   -- pedidos de la web que no descontaron stock
@@ -280,15 +284,17 @@ begin
            where w.a_la_venta and not pr.es_generico and pr.tipo <> 'kit'
              and ((w.talle_web is not null and not talle_equivale(coalesce(t.nombre, ''), w.talle_web)) or (w.color_web is not null and c.nombre is not null and not color_equivale(c.nombre, w.color_web))) loop
     alertas := alertas || jsonb_build_object('tipo', 'nombre_distinto', 'clave', r.opcion_ext, 'prioridad', 3, 'variante_id', r.vid, 'opcion_ext', r.opcion_ext,
+      'datos', jsonb_build_object('par', concat_ws(' · ', case when r.talle_web is not null and not talle_equivale(coalesce(r.tp, ''), r.talle_web) then 'talle «' || r.talle_web || '» = «' || coalesce(r.tp, 'sin talle') || '»' end,
+                                                case when r.color_web is not null and r.cp is not null and not color_equivale(r.cp, r.color_web) then 'color «' || r.color_web || '» = «' || r.cp || '»' end)),
       'titulo', r.pub_nombre || ' · ' || array_to_string(r.valores, ' / '), 'detalle', 'En Percha es «' || concat_ws(' · ', r.tp, r.cp) || '». Percha no se renombra: si es otro talle o color, conectala a mano.');
   end loop;
 
   -- ---------- alertas al día ----------
   if p_aplicar then
-    insert into web_alertas as a (empresa_id, tipo, clave, prioridad, titulo, detalle, producto_id, variante_id, opcion_ext, publicacion_ext, estado, vista)
-    select e, x->>'tipo', x->>'clave', coalesce((x->>'prioridad')::int, 2), x->>'titulo', x->>'detalle', (x->>'producto_id')::uuid, (x->>'variante_id')::uuid, x->>'opcion_ext', x->>'publicacion_ext', 'abierta', corrida
+    insert into web_alertas as a (empresa_id, tipo, clave, prioridad, titulo, detalle, producto_id, variante_id, opcion_ext, publicacion_ext, datos, estado, vista)
+    select e, x->>'tipo', x->>'clave', coalesce((x->>'prioridad')::int, 2), x->>'titulo', x->>'detalle', (x->>'producto_id')::uuid, (x->>'variante_id')::uuid, x->>'opcion_ext', x->>'publicacion_ext', x->'datos', 'abierta', corrida
     from (select distinct on (x->>'tipo', x->>'clave') x from jsonb_array_elements(alertas) x) z
-    on conflict (empresa_id, tipo, clave) do update set titulo = excluded.titulo, detalle = excluded.detalle, prioridad = excluded.prioridad, vista = corrida,
+    on conflict (empresa_id, tipo, clave) do update set titulo = excluded.titulo, detalle = excluded.detalle, prioridad = excluded.prioridad, datos = excluded.datos, vista = corrida,
       estado = case when a.estado = 'descartada' then 'descartada' else 'abierta' end, cerrada = case when a.estado = 'descartada' then a.cerrada else null end;
     -- lo que ya no aparece, se resolvió solo
     update web_alertas set estado = 'resuelta', cerrada = now() where empresa_id = e and estado = 'abierta' and vista < corrida;
@@ -306,8 +312,11 @@ create or replace function maestro_paso_interno(p_lectura bigint) returns jsonb
 language plpgsql security definer set search_path = public as $$
 declare l maestro_lecturas%rowtype; r record; lote jsonb; n int;
 begin
+  -- una sola vuelta por vez (el cron y «Sincronizar ahora» no piden la misma página dos veces)
+  if not pg_try_advisory_xact_lock(hashtext('maestro_paso')) then return jsonb_build_object('estado', 'leyendo', 'ocupado', true); end if;
   select * into l from maestro_lecturas where id = p_lectura;
-  if l.estado <> 'leyendo' then return jsonb_build_object('estado', l.estado, 'publicaciones', l.publicaciones, 'opciones', l.opciones, 'error', l.error); end if;
+  -- ya la terminó otro (el cron o «Sincronizar ahora»): «ya» = no volver a aplicar
+  if l.estado <> 'leyendo' then return jsonb_build_object('estado', l.estado, 'publicaciones', l.publicaciones, 'opciones', l.opciones, 'error', l.error, 'ya', true); end if;
   select status_code, content, error_msg, timed_out into r from net._http_response where id = l.req_id;
   if not found then return jsonb_build_object('estado', 'leyendo', 'pagina', l.pagina); end if;
   if r.status_code = 429 or r.timed_out or (r.status_code is null and r.error_msg is not null) then
@@ -355,10 +364,10 @@ begin
       return jsonb_build_object('error', 'colgada');
     end if;
     r := maestro_paso_interno(l.id);
-    if r->>'estado' = 'listo' then
+    if r->>'estado' = 'listo' and not coalesce((r->>'ya')::boolean, false) then
       r := r || jsonb_build_object('aplicado', tn_a_percha(true) - 'hechos' - 'alertas');
       insert into fn_corridas (funcion, conexion_id, inicio, ok, errores, resumen) values ('tn-a-percha', cx, l.inicio, true, 0, r);
-    elsif r->>'estado' = 'error' then
+    elsif r->>'estado' = 'error' and not coalesce((r->>'ya')::boolean, false) then
       insert into web_alertas (empresa_id, tipo, clave, prioridad, titulo, detalle) values (e, 'lectura_web', 'lectura', 1, 'No se pudo leer la web', coalesce(r->>'error', 'La lectura de Tienda Nube falló') || ': se reintenta sola.')
       on conflict (empresa_id, tipo, clave) do update set estado = case when web_alertas.estado = 'descartada' then 'descartada' else 'abierta' end, vista = now(), detalle = excluded.detalle;
       insert into fn_corridas (funcion, conexion_id, inicio, ok, errores, resumen) values ('tn-a-percha', cx, l.inicio, false, 1, r);
