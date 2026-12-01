@@ -16,7 +16,7 @@
 // Nuevos Ingresos, fotos desde Percha). Avisos al instante de la web (?k=…): un producto cambió → se anota y se procesa
 // en el minuto; app desinstalada → la conexión queda en error. {avisos:'ver'|'registrar'}: los avisos de la conexión.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
-import { clienteTN, configDe, registrarAvisos, estadoAvisos, archivoBase, es, norm, talleClave } from "../_shared/tn.ts";
+import { clienteTN, configDe, registrarAvisos, estadoAvisos, archivoBase, es, norm, talleClave, talleEquivale, colorEquivale } from "../_shared/tn.ts";
 import { fotosDesdeLaWeb } from "../_shared/fotos.ts";
 const SB_URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
@@ -94,6 +94,7 @@ Deno.serve(async (req) => {
       await admin.from("conexiones").update({ estado: "error", ultimo_error: "Se desinstaló la app en Tienda Nube: volvé a conectar para que siga sincronizando." }).eq("id", cxa.id);
       return json({ ok: true });
     }
+    await admin.rpc("canal_aviso_contar", { p_conexion: cxa.id });   // 21/11: para saber si los avisos llegan (Salud de la web)
     if (String(body.event || "").startsWith("product/") && body.id) await admin.from("canal_cambios_web").upsert({ conexion_id: cxa.id, producto_ext: String(body.id), evento: body.event, recibido: new Date().toISOString() });
     return json({ ok: true });
   }
@@ -120,8 +121,10 @@ Deno.serve(async (req) => {
     if (!sec) continue;
     // los avisos al instante de la conexión (Conexiones): ver cuáles hay o crear los que faltan
     if (body.avisos) {
-      try { resumen.push({ conexion: cx.id, ...(body.avisos === "registrar" ? await registrarAvisos(admin, cx, sec.access_token, simular) : {}), avisos: await estadoAvisos(admin, cx, sec.access_token) }); }
-      catch (err) { resumen.push({ conexion: cx.id, error: String((err as Error)?.message || err).slice(0, 200) }); }
+      const ini = new Date().toISOString();
+      try { const r = { conexion: cx.id, ...(body.avisos === "registrar" ? await registrarAvisos(admin, cx, sec.access_token, simular) : {}), avisos: await estadoAvisos(admin, cx, sec.access_token) }; resumen.push(r);
+        if (!simular && body.avisos === "registrar") await admin.from("fn_corridas").insert({ funcion: "avisos-web", conexion_id: cx.id, inicio: ini, ok: true, resumen: r }); }
+      catch (err) { const msg = String((err as Error)?.message || err).slice(0, 200); resumen.push({ conexion: cx.id, error: msg }); if (!simular && body.avisos === "registrar") await admin.from("fn_corridas").insert({ funcion: "avisos-web", conexion_id: cx.id, inicio: ini, ok: false, errores: 1, resumen: { error: msg } }); }
       continue;
     }
     if (!cx.empujar_stock && !simular) continue;   // la web todavía no la maneja Percha
@@ -217,6 +220,80 @@ Deno.serve(async (req) => {
     const MEDIDAS = cfg.medidas ? { weight: (+cfg.medidas.peso || 0).toFixed(3), width: (+cfg.medidas.ancho || 0).toFixed(2), height: (+cfg.medidas.alto || 0).toFixed(2), depth: (+cfg.medidas.profundidad || 0).toFixed(2) } : {};
     const ESPERA_MIN = Math.max(1, +cfg.espera_min || 10), DIAS_NUEVOS = Math.max(0, +cfg.nuevos_ingresos_dias || 0);
     const e = cx.empresa_id, res: any = { conexion: cx.id, publicados: [], fotos: null };
+
+    // una corrida por vez por tienda (cron cada minuto + llamadas desde Percha): dos corridas juntas duplicaban publicaciones
+    const claveCandado = "tn-publicar:" + cx.id, inicioCorrida = new Date().toISOString();
+    if (!simular) {
+      let tomado = false;
+      for (let i = 0; i < (body.producto_id ? 6 : 1) && !tomado; i++) {   // un pedido a mano espera hasta ~10 s
+        const { data } = await admin.rpc("candado_tomar", { p_clave: claveCandado, p_segundos: 170 }); tomado = !!data;
+        if (!tomado && body.producto_id) await new Promise((ok) => setTimeout(ok, 2000));
+      }
+      if (!tomado) { resumen.push({ conexion: cx.id, ocupado: true, error: body.producto_id ? "Otra vuelta está trabajando con la web: probá de nuevo en un minuto" : undefined }); continue; }
+    }
+    try {
+
+    // ===== 21/11 · los cambios de talle o color de Percha van a la web (sql/155-156) =====
+    // canal_items.renombrar lo marcan los disparadores cuando a un talle·color conectado se le cambia el talle o el color
+    // (renombrar_talle / renombrar_color: solo lo que cambió), o cuando un «sin talle» que sobra le pasa su conexión a su talle.
+    // Se cambia el valor de ESA opción en su publicación: es la misma opción, conserva foto, stock, ventas y posición.
+    // Qué talle/color es, manda Percha; cómo se escribe, la web: si el de la web ya es equivalente («S (85)» = «S») no se toca,
+    // y si otra opción de la misma publicación ya lo escribe de una forma, se usa esa. Hasta 8 intentos; después queda el aviso.
+    try {
+      const { data: its } = await admin.from("canal_items").select("id,producto_ext,variante_ext,variante_id,renombrar_talle,renombrar_color,renombrar_intentos").eq("conexion_id", cx.id).eq("renombrar", true).order("producto_ext").limit(30);
+      if (its && its.length) {
+        const ahora = () => new Date().toISOString(), cambios: any[] = [];
+        const { data: vs } = await admin.from("v_variantes").select("id,talle_nombre,color_nombre").in("id", [...new Set(its.map((i: any) => i.variante_id).filter(Boolean))]);
+        const vd = new Map((vs || []).map((v: any) => [v.id, v]));
+        const porPub = new Map<string, any[]>(); for (const it of its) porPub.set(it.producto_ext, [...(porPub.get(it.producto_ext) || []), it]);
+        const clave = (a: string[]) => a.map(norm).join("|");
+        const fin = async (it: any, upd: any) => { if (!simular) await admin.from("canal_items").update({ renombrar: false, renombrar_talle: false, renombrar_color: false, renombrar_intentos: 0, renombrar_error: null, ...upd, actualizado: ahora() }).eq("id", it.id); };
+        const reintentar = async (it: any, error: string) => {   // queda marcado: se reintenta (hasta 8)
+          if (simular) return; const n = (it.renombrar_intentos || 0) + 1;
+          if (n >= 8) await fin(it, { renombrar_error: "No se pudo cambiar en la web: " + error });
+          else await admin.from("canal_items").update({ renombrar_intentos: n, renombrar_error: error }).eq("id", it.id);
+        };
+        for (const [pe, lista] of porPub) {
+          let prod: any = null;
+          try { prod = await tn("GET", `/products/${pe}?fields=id,attributes,variants`); }
+          catch (err) {
+            if (/ 404/.test(String(err))) { for (const it of lista) await fin(it, { renombrar_error: "La publicación ya no está en la web" }); continue; }
+            for (const it of lista) await reintentar(it, String(err).slice(0, 150));
+            cambios.push({ publicacion: pe, error: String(err).slice(0, 150) }); continue;
+          }
+          const attrs: string[] = (prod.attributes || []).map(es), variantes: any[] = prod.variants || [];
+          const ti = attrs.findIndex(esTalle), ci = attrs.findIndex(esColor);
+          // cómo escribe ya la publicación un talle/color equivalente (se reusa esa forma)
+          const escrito = (i: number, valor: string, igual: (a: unknown, b: unknown) => boolean) => variantes.map((x: any) => es((x.values || [])[i])).find((t: string) => t && igual(t, valor)) || valor;
+          for (const it of lista) {
+            const v: any = vd.get(it.variante_id), w = variantes.find((x: any) => String(x.id) === String(it.variante_ext));
+            if (!w) { await fin(it, { renombrar_error: "La opción ya no está en la web" }); continue; }
+            if (!v) { await fin(it, {}); continue; }
+            const antes: string[] = (w.values || []).map(es), nuevos = antes.slice(), avisos: string[] = [];
+            if (it.renombrar_talle && v.talle_nombre) {
+              if (ti < 0) avisos.push(`la publicación de la web no tiene «Talle» (en Percha: ${v.talle_nombre})`);
+              else if (!talleEquivale(antes[ti], v.talle_nombre)) nuevos[ti] = escrito(ti, v.talle_nombre, talleEquivale);
+            }
+            if (it.renombrar_color && v.color_nombre) {
+              if (ci < 0) avisos.push(`el color va en el título de la publicación (en Percha: ${v.color_nombre}): cambialo en la web`);
+              else if (!colorEquivale(antes[ci], v.color_nombre)) nuevos[ci] = escrito(ci, v.color_nombre, colorEquivale);
+            }
+            const aviso = avisos.length ? avisos.join(" · ") : null;
+            if (nuevos.every((x, i) => x === antes[i])) { await fin(it, { renombrar_error: aviso }); if (aviso) cambios.push({ publicacion: pe, opcion: antes.join(" / "), aviso }); continue; }
+            const otra = variantes.find((o: any) => o.id !== w.id && clave((o.values || []).map(es)) === clave(nuevos));
+            if (otra) { const msj = `En la web ya hay otra opción «${nuevos.join(" / ")}»: revisá cuál queda`; await fin(it, { renombrar_error: msj }); cambios.push({ publicacion: pe, opcion: antes.join(" / "), error: msj }); continue; }
+            if (!simular) {
+              try { await tn("PUT", `/products/${pe}/variants/${w.id}`, { values: nuevos.map((x) => ({ es: x })) }); }
+              catch (err) { if (/ 404/.test(String(err))) await fin(it, { renombrar_error: "La opción ya no está en la web" }); else await reintentar(it, String(err).slice(0, 150)); cambios.push({ publicacion: pe, opcion: antes.join(" / "), error: String(err).slice(0, 150) }); continue; }
+              w.values = nuevos.map((x) => ({ es: x }));
+            }
+            await fin(it, { valores: nuevos.join(" / "), ...(ti >= 0 ? { talle_canal: nuevos[ti] } : {}), ...(ci >= 0 ? { color_canal: nuevos[ci] } : {}), renombrar_error: aviso });
+            cambios.push({ publicacion: pe, de: antes.join(" / "), a: nuevos.join(" / ") });
+          }
+        }
+        res.renombres = cambios;
+      }
+    } catch (err) { res.renombres_error = String((err as Error)?.message || err).slice(0, 200); }
     let ctxPrecios: any = null, listaTN: any = null;
     const pagT = async (q: () => any, orden = "id") => { let todo: any[] = []; for (let d = 0; ; d += 1000) { const { data } = await q().order(orden).range(d, d + 999); todo = todo.concat(data || []); if (!data || data.length < 1000) break; } return todo; };
     const cargarPrecios = async () => {
@@ -309,7 +386,14 @@ Deno.serve(async (req) => {
       cola = data || [];
     }
     for (const q of cola) {
-      const marcar = async (estado: string, extra: Record<string, unknown>) => { if (!simular && q.id) await admin.from("canal_publicar").update({ estado, actualizado: new Date().toISOString(), ...(estado === "hecho" || estado === "omitido" ? { hecho: new Date().toISOString() } : {}), ...extra }).eq("id", q.id); };
+      // 21/11: si mientras se subía entró otro talle·color a la misma fila (actualizado cambió), no se marca hecha: queda
+      // pendiente y la próxima vuelta sube lo que falta (lo ya subido está conectado y no se repite)
+      const marcar = async (estado: string, extra: Record<string, unknown>) => {
+        if (simular || !q.id) return;
+        let u = admin.from("canal_publicar").update({ estado, actualizado: new Date().toISOString(), ...(estado === "hecho" || estado === "omitido" ? { hecho: new Date().toISOString() } : {}), ...extra }).eq("id", q.id);
+        if ((estado === "hecho" || estado === "omitido") && q.actualizado) u = u.eq("actualizado", q.actualizado);
+        await u;
+      };
       try {
         const r = await publicarProducto(q);
         res.publicados.push({ producto_id: q.producto_id, ...r });
@@ -372,7 +456,8 @@ Deno.serve(async (req) => {
       resumen.push(res); continue;
     }
     // «Nuevos Ingresos» dura 30 días (canal_items.nuevo_hasta): una vez por día se le saca la categoría y la etiqueta
-    if (body.vencer_nuevos || (!body.producto_id && new Date().getUTCHours() === 9 && new Date().getUTCMinutes() < 2)) {
+    // 21/11: antes solo entre las 09:00 y las 09:01 (si esas corridas fallaban, se salteaba el día): ahora cada 15 minutos
+    if (body.vencer_nuevos || (!body.producto_id && new Date().getUTCMinutes() % 15 === 0)) {
       const { data: vencidas } = await admin.from("canal_items").select("producto_ext").eq("conexion_id", cx.id).lt("nuevo_hasta", new Date().toISOString());
       const pes = [...new Set((vencidas || []).map((c: any) => String(c.producto_ext)))];
       res.nuevos_vencidos = [];
@@ -460,11 +545,21 @@ Deno.serve(async (req) => {
       const { data: vs } = await admin.from("v_variantes").select("id,producto_id,sku,talle,talle_nombre,talle_orden,color,color_nombre,precio,stock_web,activa").eq("producto_id", p.id).eq("activa", true);
       const variantes = (vs || []).filter((v: any) => !/-SD$/i.test(v.sku || "")).sort((a: any, b: any) => String(a.color_nombre || "").localeCompare(String(b.color_nombre || "")) || (a.talle_orden ?? 999) - (b.talle_orden ?? 999));
       if (!variantes.length) return { omitido: "no tiene variantes activas" };
-      const { data: cruces } = await admin.from("canal_items").select("variante_id,producto_ext,variante_ext").eq("conexion_id", cx.id).in("variante_id", variantes.map((v: any) => v.id));
+      // las conexiones de TODA la prenda, también de talles·colores apagados (21/11: si no, un color cuyo «sin talle» ya se había
+      // apagado se tomaba como color nuevo y su talle nuevo iba OCULTO; y una prenda con todo apagado parecía «nunca publicada»)
+      const { data: todasV } = await admin.from("v_variantes").select("id,color,talle,activa,stock").eq("producto_id", p.id);
+      const { data: cruces } = await admin.from("canal_items").select("variante_id,producto_ext,variante_ext").eq("conexion_id", cx.id).in("variante_id", (todasV || []).map((v: any) => v.id));
       const cruzadas = new Set((cruces || []).map((c: any) => c.variante_id));
       let nuevas = variantes.filter((v: any) => !cruzadas.has(v.id));
       if (Array.isArray(q.variantes) && q.variantes.length) nuevas = nuevas.filter((v: any) => q.variantes.includes(v.id));   // solo las que se crearon (no las que alguien dejó afuera de la web a propósito)
       if (!nuevas.length) return { omitido: "ya está todo en la web" };
+      // un color cargado «sin talle» que todavía está en la web con stock: sus talles nuevos esperan a que se le pase el stock
+      // (cuando queda en 0 se apaga solo y su opción de la web pasa a uno de sus talles: no queda repetido en la web)
+      const sinTalleConStock = new Set((todasV || []).filter((v: any) => v.activa && !v.talle && cruzadas.has(v.id) && +v.stock > 0).map((v: any) => v.color || ""));
+      const esperanTalle = nuevas.filter((v: any) => v.talle && sinTalleConStock.has(v.color || ""));
+      nuevas = nuevas.filter((v: any) => !esperanTalle.includes(v));
+      const esperaTalle = esperanTalle.length ? `${[...new Set(esperanTalle.map((v: any) => v.color_nombre || "sin color"))].join(", ")}: el «sin talle» todavía tiene stock; pasalo a sus talles y se suben solos` : null;
+      if (!nuevas.length) return { esperar: esperaTalle };
       // 18/11 (Diego): una prenda nueva de 2 o más colores no se sube hasta elegir en la ficha cómo va a la web
       // (una publicación con todos los colores, o una por color con el color en el título)
       const coloresPrenda = new Set(variantes.map((v: any) => v.color).filter(Boolean));
@@ -479,7 +574,7 @@ Deno.serve(async (req) => {
         values: attrs.map((a, i) => ({ es: esColor(a) ? v.color_nombre : esTalle(a) ? (vivos.map((x: any) => es((x.values || [])[i])).find((t: string) => talleClave(t) === talleClave(v.talle_nombre)) || v.talle_nombre || "Único") : "" })),
         price: precioDe(v), ...(promoN(v) ? { promotional_price: (+promoN(v)).toFixed(2) } : {}), stock: Math.max(0, Math.floor(+v.stock_web || 0)), sku: p.codigo, mpn: p.codigo, ...MEDIDAS, ...(visible ? {} : { visible: false }) });
       const attrsPara = (vs2: any[]) => [...(vs2.some((v) => v.color) ? ["Color"] : []), ...(vs2.some((v) => v.talle) ? ["Talle"] : [])];
-      const avisos: string[] = [], creadas: any[] = [], publicaciones: any[] = [], completadas: any[] = [];
+      const avisos: string[] = [], creadas: any[] = [], publicaciones: any[] = [], completadas: any[] = [], faltaAtributo: string[] = [];
       // guardar el cruce de lo que se creó (stock y precios siguen solos desde acá)
       const cruzar = async (prodTN: any, varTN: any, v: any, dePercha = false) => {
         creadas.push({ variante: [v.color_nombre, v.talle_nombre].filter(Boolean).join(" ") || "única", publicacion: String(prodTN.id), variante_ext: String(varTN.id), visible: varTN.visible !== false });
@@ -512,7 +607,7 @@ Deno.serve(async (req) => {
         } else await crearPublicacion(p.nombre, nuevas);
       } else {
         // ya está en la web: qué publicaciones tiene y qué colores lleva cada una
-        const varPorId = new Map(variantes.map((v: any) => [v.id, v]));
+        const varPorId = new Map((todasV || []).map((v: any) => [v.id, v]));
         const pubs = new Map<string, { colores: Set<string>; info?: any }>();
         for (const c of cruces || []) { const v: any = varPorId.get(c.variante_id); if (!pubs.has(c.producto_ext)) pubs.set(c.producto_ext, { colores: new Set() }); if (v?.color) pubs.get(c.producto_ext)!.colores.add(v.color); }
         for (const [pe, x] of pubs) { try { x.info = await tn("GET", `/products/${pe}?fields=id,name,published,attributes,variants`); } catch (_) { /* publicación borrada en la web */ } }
@@ -540,12 +635,18 @@ Deno.serve(async (req) => {
               }
               continue;
             }
+            // 21/11: a la publicación le falta el atributo («Talle» o «Color»): antes se creaba OTRA publicación (repetida).
+            // Ahora se avisa y espera: hay que agregarle el atributo en la web o pasar la prenda a «una publicación por color».
+            faltaAtributo.push(`${[grupo[0].color_nombre, falta.talle_nombre].filter(Boolean).join(" ")}: la publicación #${pe} «${es(x.info.name)}» no tiene ${falta.talle && !attrs.some(esTalle) ? "«Talle»" : falta.color && !attrs.some(esColor) ? "«Color»" : "esos atributos"}`);
+            continue;
           }
-          // una publicación nueva para este color (la prenda va una publicación por color)
-          await crearPublicacion(color ? `${p.nombre} ${String(grupo[0].color_nombre || "").toUpperCase()}` : p.nombre, grupo);
+          // una publicación nueva: solo si la prenda va una publicación por color (color nuevo) o si ya no le queda ninguna en la web
+          if ((unaPorColor && color) || !vivas.length) await crearPublicacion(color ? `${p.nombre} ${String(grupo[0].color_nombre || "").toUpperCase()}` : p.nombre, grupo);
+          else faltaAtributo.push(`${[grupo[0].color_nombre, grupo[0].talle_nombre].filter(Boolean).join(" ")}: no sé a qué publicación va (tiene ${vivas.length}); elegí en la ficha «una publicación por color» o conectala a mano`);
         }
       }
-      return { publicaciones, creadas: creadas.length, detalle: creadas, avisos, completadas };
+      const esperar = [esperaTalle, ...faltaAtributo].filter(Boolean).join(" · ") || undefined;
+      return { publicaciones, creadas: creadas.length, detalle: creadas, avisos, completadas, ...(esperar ? { esperar } : {}) };
     }
 
 
@@ -671,6 +772,13 @@ Deno.serve(async (req) => {
     }
 
     resumen.push(res);
+    if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-publicar", conexion_id: cx.id, inicio: inicioCorrida, ok: !res.renombres_error && !(res.publicados || []).some((x: any) => x.error) && !res.fotos_error, errores: (res.publicados || []).filter((x: any) => x.error).length + (res.renombres_error ? 1 : 0) + (res.fotos_error ? 1 : 0), resumen: { publicados: (res.publicados || []).map((x: any) => ({ producto_id: x.producto_id, error: x.error, esperar: x.esperar, omitido: x.omitido, creadas: x.creadas })), renombres: res.renombres, renombres_error: res.renombres_error, fotos_error: res.fotos_error } });
+    } catch (err) {
+      // nada queda tragado: el error exacto queda en Salud de la web
+      const msg = String((err as Error)?.message || err).slice(0, 300);
+      resumen.push({ conexion: cx.id, error: msg });
+      if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-publicar", conexion_id: cx.id, inicio: inicioCorrida, ok: false, errores: 1, resumen: { error: msg, donde: String((err as Error)?.stack || "").slice(0, 800) } });
+    } finally { if (!simular) await admin.rpc("candado_soltar", { p_clave: claveCandado }); }
   }
   return json({ ok: true, simular, resumen });
 });

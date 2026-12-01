@@ -9,6 +9,27 @@ export const es = (v: unknown) => (v && typeof v === "object" ? ((v as Record<st
 export const norm = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]/g, "").replace(/xxxxl/g, "4xl").replace(/xxxl/g, "3xl").replace(/xxl/g, "2xl");
 // el talle de la web como lo nombra Percha (sql/139): «Único» solo = sin talle; «Único (35 - 41)» = «Único (35 al 41)»; «S a XL» = «S al XL»
 export const talleClave = (s: unknown) => { const x = String(s ?? "").trim(); if (/^([uú]nic[oa]|talle [uú]nico)$/i.test(x)) return ""; return norm(x.replace(/\s*-\s*/g, " al ").replace(/\s+a\s+/gi, " al ")); };
+// ---- ¿dos nombres son el mismo talle / color? (21/11, sql/156: «qué es, manda Percha; cómo se escribe, la web»).
+// Si el de la web es equivalente al de Percha, no se toca. Talles: «S (85)» = «S»; «T. 1 (34 al 36)» = «34 al 36»;
+// «Único (35-41)» = «Único (35 al 41)»; «XXL» = «2XL»; «Talle 5» = «5». No: «Único» ≠ «Único (XS al XL)».
+const sinParen = (s: unknown) => String(s ?? "").replace(/\(.*?\)/g, " ").trim();
+const dentroParen = (s: unknown) => { const m = /\(([^)]*)\)/.exec(String(s ?? "")); return m ? m[1] : ""; };
+const sinPrefijo = (s: unknown) => String(s ?? "").replace(/^\s*(talle|t\.)\s*/i, "").trim();
+export const talleEquivale = (a: unknown, b: unknown) => {
+  const A = sinPrefijo(a), B = sinPrefijo(b);
+  if (talleClave(A) === talleClave(B)) return true;
+  const pa = /\(/.test(A), pb = /\(/.test(B);
+  if (pa !== pb) {
+    const [con, sin] = pa ? [A, B] : [B, A];
+    if (norm(sinPrefijo(sinParen(con))) === norm(sin) && norm(sin)) return true;          // «S (85)» = «S»
+    if (talleClave(dentroParen(con)) && talleClave(dentroParen(con)) === talleClave(sin)) return true;   // «T. 1 (34 al 36)» = «34 al 36»
+  }
+  return false;
+};
+// colores: mayúsculas, acentos, signos, «y»/«&» y el género (Blanca = Blanco)
+const colorClave = (s: unknown) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && w !== "y").map((w) => w.replace(/a$/, "o")).join("");
+export const colorEquivale = (a: unknown, b: unknown) => colorClave(a) === colorClave(b);
+
 // nombre del archivo de una foto sin lo que le agrega Tienda Nube («mwdmtl8m-8x5d1-66867da5…-1024-1024.png» → «mwdmtl8m-8x5d1»)
 export const archivoBase = (u: unknown) => { const f = decodeURIComponent(String(u || "").split("?")[0].split("/").pop() || "").toLowerCase();
   return f.replace(/-[0-9a-f]{16,}-\d+-\d+\.[a-z0-9]+$/, "").replace(/-\d+-\d+\.[a-z0-9]+$/, "").replace(/\.[a-z0-9]+$/, ""); };

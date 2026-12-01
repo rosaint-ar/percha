@@ -6,8 +6,16 @@
 // Un trabajo por vez por tienda (conexiones.pedidos_hasta): el aviso y el cron juntos no cargan dos veces el mismo pedido.
 declare const EdgeRuntime: { waitUntil: (p: Promise<unknown>) => void };
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { UA } from "../_shared/tn.ts";
 const SB_URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
-const UA = "Percha (rosaint.ar@gmail.com)";
+// 21/11: el identificador de la venta sale del pedido (siempre el mismo): si se reintenta, caja_registrar_venta devuelve la
+// que ya existe en vez de cargar otra (antes era al azar y un corte entre «venta» y «pedido» podía duplicarla)
+async function idDelPedido(conexion: string, pedido: string) {
+  const h = new Uint8Array(await crypto.subtle.digest("SHA-1", new TextEncoder().encode("tiendanube:" + conexion + ":" + pedido)));
+  h[6] = (h[6] & 0x0f) | 0x50; h[8] = (h[8] & 0x3f) | 0x80;
+  const x = [...h.slice(0, 16)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20, 32)}`;
+}
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const r2 = (n: number) => Math.round((+n || 0) * 100) / 100;
@@ -49,6 +57,7 @@ Deno.serve(async (req) => {
     const { data: cx } = await admin.from("conexiones").select("*").eq("canal", "tiendanube").eq("estado", "activa").eq("externo_id", String(body.store_id ?? "")).maybeSingle();
     if (!cx) return json({ ok: true, ignorado: true });
     conexiones = [cx]; esAviso = true;
+    await admin.rpc("canal_aviso_contar", { p_conexion: cx.id });   // 21/11: para saber si los avisos llegan (Salud de la web)
   } else if (req.headers.get("x-cron-key") && ck?.valor && req.headers.get("x-cron-key") === ck.valor) {
     conexiones = (await admin.from("conexiones").select("*").eq("estado", "activa").eq("canal", "tiendanube")).data || [];
   } else {
@@ -86,6 +95,15 @@ Deno.serve(async (req) => {
       const lote = await r.json(); if (!Array.isArray(lote) || !lote.length) break;
       pedidos = pedidos.concat(lote); if (lote.length < 100) break; page++;
     }
+    // 21/11: los pagados que quedaron con problema y sin venta se vuelven a pedir (de a 5, cada 10 min como mucho; antes,
+    // pasada la ventana de 2 h, no se volvían a leer nunca)
+    if (!body.solo_ver && !body.solo_pedido && leyoTodo) {
+      const { data: trabados } = await admin.from("canal_pedidos").select("pedido_ext").eq("conexion_id", cx.id).is("venta_id", null).eq("pago_ext", "paid").not("problema", "is", null).neq("estado_ext", "cancelled").lt("actualizado", new Date(Date.now() - 10 * 60000).toISOString()).limit(5);
+      for (const t of trabados || []) {
+        if (pedidos.some((o: any) => String(o.id) === String(t.pedido_ext))) continue;
+        const r = await fetch(`${base}/orders/${t.pedido_ext}`, { headers }); if (r.ok) pedidos.push(await r.json());
+      }
+    }
     // catálogos de apoyo
     // todas las variantes del canal (PostgREST corta en 1000: se pagina)
     let items: any[] = []; for (let d = 0; ; d += 1000) { const { data } = await admin.from("canal_items").select("variante_ext,variante_id,producto_ext,talle_canal,color_canal").eq("conexion_id", cx.id).order("id").range(d, d + 999); items = items.concat(data || []); if (!data || data.length < 1000) break; }
@@ -102,7 +120,12 @@ Deno.serve(async (req) => {
       if (!f) throw new Error(`No se pudo crear la forma de pago "${nombre}"`);
       return f.id;
     };
-    let nuevos = 0, anulados = 0, conProblema = 0;
+    let nuevos = 0, anulados = 0, conProblema = 0, viejos = 0;
+    // 01/12 (sql/161): un pedido creado ANTES del arranque de Percha nunca se carga como venta. Si en Tienda Nube se toca un pedido
+    // viejo (se marca entregado, se archiva…) aparece como «actualizado»: antes se cargaba como venta nueva y restaba stock
+    // (pedidos #2091 de enero y #1642 de 2024 → ventas #120 y #122, anuladas).
+    const { data: corteCfg } = await admin.from("app_config").select("valor").eq("clave", "tn_pedidos_desde").maybeSingle();
+    const corte = corteCfg?.valor ? new Date(corteCfg.valor).getTime() : 0;
     // solo_ver: devuelve lo que importaría, sin escribir nada
     if (body.solo_ver) {
       const vista: any[] = [];
@@ -119,6 +142,11 @@ Deno.serve(async (req) => {
       const pedidoExt = String(o.id);
       const { data: ya } = await admin.from("canal_pedidos").select("*").eq("conexion_id", cx.id).eq("pedido_ext", pedidoExt).maybeSingle();
       const pagado = o.payment_status === "paid", cancelado = o.status === "cancelled" || o.payment_status === "refunded" || o.payment_status === "voided";
+      if (!ya?.venta_id && corte && new Date(o.created_at).getTime() < corte) {   // anterior a Percha: se anota y no se carga nunca
+        viejos++;
+        await admin.from("canal_pedidos").upsert({ empresa_id: e, conexion_id: cx.id, pedido_ext: pedidoExt, numero_ext: String(o.number ?? ""), estado_ext: o.status, pago_ext: o.payment_status, total: +o.total || 0, fecha: o.created_at, cliente: o.customer?.name || o.contact_name || null, datos: { anterior_a_percha: "Pedido anterior al arranque de Percha: no se carga como venta" }, actualizado: ahora }, { onConflict: "conexion_id,pedido_ext" });
+        continue;
+      }
       const datosPedido = { empresa_id: e, conexion_id: cx.id, pedido_ext: pedidoExt, numero_ext: String(o.number ?? ""), estado_ext: o.status, pago_ext: o.payment_status, total: +o.total || 0, fecha: o.created_at, cliente: o.customer?.name || o.contact_name || null, datos: { gateway: o.gateway_name || o.gateway, products: o.products, shipping: o.shipping_cost_customer, discount: o.discount, ...(cancelado ? { cancelado: { motivo: motivoCancel(o), razon: o.cancel_reason || null, fecha: o.cancelled_at || null } } : {}) }, actualizado: ahora };
       if (ya && ya.venta_id) {
         let problema = ya.problema;
@@ -187,7 +215,7 @@ Deno.serve(async (req) => {
       // el descuento del canal (p.ej. 20% por transferencia) se guarda como porcentaje sobre las prendas, con su motivo en la nota
       const descPct = prendas > 0 && descuento > 0 ? Math.round(10000 * descuento / prendas) / 100 : 0;
       const motivoDesc = descuento > 0 ? ` · descuento ${descPct}%${/transfer/i.test(o.gateway_name || o.gateway || "") ? " por transferencia" : ""}` : "";
-      const payload = { empresa_id: e, offline_id: crypto.randomUUID(), tipo: "venta", estado: "completada", fecha: o.paid_at || o.created_at, caja_id: null, turno_id: null, cliente_id: null, vendedora_id: null, lista_id: listaBase,
+      const payload = { empresa_id: e, offline_id: await idDelPedido(cx.id, String(o.id)), tipo: "venta", estado: "completada", fecha: o.paid_at || o.created_at, caja_id: null, turno_id: null, cliente_id: null, vendedora_id: null, lista_id: listaBase,
         descuento_pct: descPct, descuento, recargo: ajuste, nota: `Tienda Nube #${o.number}${motivoDesc}` + (o.note ? " · " + o.note : ""), origen: "tiendanube", referencia: String(o.number ?? o.id),
         lineas, pagos: [{ forma_pago_id: await formaPara(o.gateway_name || o.gateway), credito_id: null, monto: r2(total + ajuste), cuotas: +o.payment_details?.installments || 1, recargo_pct: 0, referencia: o.gateway_name || null }], creditos_a_emitir: [] };
       // clienta
@@ -216,7 +244,9 @@ Deno.serve(async (req) => {
     }
     if (leyoTodo && !body.solo_pedido && !body.desde) await admin.from("conexiones").update({ ultima_sync_pedidos: ahora }).eq("id", cx.id);
     await admin.from("conexiones").update({ pedidos_hasta: null }).eq("id", cx.id);
-    resumen.push({ conexion: cx.id, pedidos_leidos: pedidos.length, nuevos, anulados, con_problema: conProblema });
+    resumen.push({ conexion: cx.id, pedidos_leidos: pedidos.length, nuevos, anulados, con_problema: conProblema, viejos_no_cargados: viejos });
+    // 21/11: cada corrida queda anotada (Salud de la web)
+    await admin.from("fn_corridas").insert({ funcion: "tn-pedidos", conexion_id: cx.id, inicio: ahora, ok: leyoTodo && !conProblema, errores: conProblema + (leyoTodo ? 0 : 1), resumen: { leidos: pedidos.length, nuevos, anulados, con_problema: conProblema, ...(leyoTodo ? {} : { error: "No se pudieron leer los pedidos de la web" }) } });
   }
   return resumen;
   };

@@ -1,24 +1,29 @@
 // tn-push · empuja a Tienda Nube el stock de Percha de lo que quedó en la cola (canal_cola).
 // Lo llama el navegador después de vender/ajustar (fire-and-forget) y el cron cada minuto.
 // Auth: sesión de un miembro de la empresa  o  header x-cron-key = secreto CRON_KEY.
-// Kits (box/pack): cada variante del box en TN (L / Celeste) recibe el stock del componente en ese talle/color
-//   = mín( stock de cada componente resuelto por talle/color ÷ cantidad ); los filtros cuentan todo lo que cumple el filtro.
+// Kits (box/pack): cada opción del pack en la web recibe lo que se puede armar con sus componentes. Regla (21/11, Diego):
+//   el pack se arma con prendas del MISMO TALLE y colores mezclados; si la opción de la web nombra un color que la prenda
+//   tiene, se usa ese color. Los filtros cuentan todo lo que cumple el filtro.
 // Prendas con falla (variantes.fallas): son solo del local, no se mandan a la web (stock web = stock − fallas).
 // Sin doble descuento: Tienda Nube descuenta solo cuando entra un pedido. Mientras ese pedido no esté en Percha
 //   (sin pagar, o pagado pero todavía no importado), sus unidades se restan de lo que se manda; si no, el envío
-//   le devolvería a la web la unidad que ya descontó. Cuando el pedido entra a Percha, Percha ya lo descontó y no se resta más.
+//   le devolvería a la web la unidad que ya descontó. Si no se pudieron leer los pedidos, esa vuelta NO manda nada.
+// 21/11 (auditoría): nunca se borra nada en la web. 01/12 (sql/157): Tienda Nube manda el catálogo; tn-push SOLO manda
+//   números de stock (un talle·color o una prenda apagada en Percha queda en 0; no se oculta ni se muestra nada). Una corrida por vez (candado) y la cola
+//   se TOMA (estado «procesando»): lo que entra mientras se manda queda en otra fila y no se pierde. Cada hora, después de
+//   releer la web, canal_reconciliar encola lo que no coincide. Cada corrida queda anotada en fn_corridas.
 // body.solo_productos = ["500123", …]: empuja solo esos productos (y sus kits), aunque la conexión tenga el empuje apagado.
 // Conexión nueva con stock distinto (canal_items.stock_a_decidir): no se manda nada de esa prenda hasta que administración
 //   decida en «Cruce de productos › A decidir» si vale la web o Percha (sql/117). Si mientras tanto quedan iguales, se destraba sola.
 // body.simular = true: no escribe nada; compara con el stock que tiene hoy la web. Con body.todo = true revisa todo lo cruzado.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
+import { UA, talleClave, norm } from "../_shared/tn.ts";
 const SB_URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, CRON_KEY = Deno.env.get("CRON_KEY") || "";
-const UA = "Percha (rosaint.ar@gmail.com)";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
-// talles: XXL = 2XL, XXXL = 3XL (Percha usa 2XL/3XL desde el 12/11; la web puede seguir diciendo XXL)
-const n = (s: unknown) => String(s ?? "").trim().toLowerCase().replace(/xxxxl/g, "4xl").replace(/xxxl/g, "3xl").replace(/xxl/g, "2xl");
 const cancelado = (o: any) => o.status === "cancelled" || o.payment_status === "refunded" || o.payment_status === "voided";
+// talle para emparejar el pack con su prenda: «XL/2XL» = «XL al 2XL», «Único (XS al XL)» = «Único (XS al XL)», «Único» = sin talle
+const tk = (s: unknown) => talleClave(s).replace(/al/g, "");
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
@@ -49,8 +54,34 @@ Deno.serve(async (req) => {
     if (cx.canal !== "tiendanube") continue;
     const { data: sec } = await admin.from("conexion_secretos").select("access_token").eq("conexion_id", cx.id).maybeSingle();
     if (!sec) continue;
-    const headers = { Authentication: `bearer ${sec.access_token}`, "User-Agent": UA, "Content-Type": "application/json" };
+    // una corrida por vez por tienda (el cron cada minuto y el navegador después de cada venta)
+    const clave = "tn-push:" + cx.id, inicio = new Date().toISOString();
+    if (!simular) { const { data: tomado } = await admin.rpc("candado_tomar", { p_clave: clave, p_segundos: 170 }); if (!tomado) { resumen.push({ conexion: cx.id, ocupado: true }); continue; } }
+    let filas: any[] = [];
+    const cerradas = new Set<number>();
+    try {
+      const out = await empujar(cx, sec.access_token, (f: any[]) => { filas = f; }, cerradas);
+      resumen.push(out);
+      if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-push", conexion_id: cx.id, inicio, ok: !out.errores && !out.error, errores: +out.errores || (out.error ? 1 : 0), resumen: { actualizadas: out.actualizadas, errores: out.errores, error: out.error, frenado: out.frenado, reconciliar: out.reconciliar, cambios: (out.cambios || []).slice(0, 20) } });
+    } catch (err) {
+      const msg = String((err as Error)?.message || err).slice(0, 300);
+      resumen.push({ conexion: cx.id, error: msg });
+      if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-push", conexion_id: cx.id, inicio, ok: false, errores: 1, resumen: { error: msg } });
+    } finally {
+      if (!simular) {
+        // lo tomado que no se llegó a cerrar (la web pidió esperar, o hubo un error) vuelve a la cola
+        const quedan = filas.map((f: any) => f.id).filter((id: number) => !cerradas.has(id));
+        for (let i = 0; i < quedan.length; i += 200) await admin.from("canal_cola").update({ estado: "pendiente", tomado: null }).in("id", quedan.slice(i, i + 200)).eq("estado", "procesando");
+        await admin.rpc("candado_soltar", { p_clave: clave });
+      }
+    }
+  }
+  return json({ ok: true, resumen });
+
+  async function empujar(cx: any, token: string, tomar: (f: any[]) => void, cerradas: Set<number>): Promise<any> {
+    const headers = { Authentication: `bearer ${token}`, "User-Agent": UA, "Content-Type": "application/json" };
     const base = `https://api.tiendanube.com/2025-03/${cx.externo_id}`;
+    let reconciliar: any = null;
 
     // ---- una vez por hora: qué está visible en la web y con cuánto stock (en Tienda Nube también lo cambian a mano) ----
     if (!simular && (body.refrescar || !cx.ultimo_refresco_web || Date.now() - new Date(cx.ultimo_refresco_web).getTime() > 60 * 60 * 1000)) {
@@ -72,6 +103,8 @@ Deno.serve(async (req) => {
           if (w.pub && c.publicado === false && c.variante_id) await admin.rpc("encolar_canal", { e: c.empresa_id, v: c.variante_id });   // la volvieron a mostrar: que reciba el stock de Percha
         }
         await admin.from("conexiones").update({ ultimo_refresco_web: new Date().toISOString() }).eq("id", cx.id);
+        // el control de cada hora: lo que no coincide se encola (no se espera a que pase algo)
+        const { data: rc } = await admin.rpc("canal_reconciliar", { p_conexion: cx.id }); reconciliar = rc;
       }
     }
 
@@ -88,11 +121,28 @@ Deno.serve(async (req) => {
     } else if (simular && body.todo) {
       const cruzados = await pag(() => admin.from("canal_items").select("variante_id").eq("conexion_id", cx.id).not("variante_id", "is", null));
       variantes = [...new Set(cruzados.map((c: any) => c.variante_id))];
-    } else {
-      const { data: cola } = await admin.from("canal_cola").select("id,variante_id,intentos").eq("conexion_id", cx.id).eq("estado", "pendiente").lt("intentos", 5).order("id").limit(200);
-      filas = cola || []; variantes = [...new Set(filas.map((c: any) => c.variante_id))];
+    } else if (!simular) {
+      // se TOMA la cola: lo que entre mientras tanto queda en filas nuevas
+      const { data: cola, error: eC } = await admin.rpc("canal_cola_tomar", { p_conexion: cx.id, p_n: 200 });
+      if (eC) throw new Error("No se pudo tomar la cola: " + eC.message);
+      filas = cola || []; tomar(filas); variantes = [...new Set(filas.map((c: any) => c.variante_id))];
     }
-    if (!variantes.length) { resumen.push({ conexion: cx.id, actualizadas: 0, errores: 0 }); continue; }
+    if (!variantes.length) return { conexion: cx.id, actualizadas: 0, errores: 0, reconciliar };
+    // cerrar SOLO las filas tomadas de esa variante (nunca las que entraron después)
+    const idsDe = (vid: string) => filas.filter((f: any) => f.variante_id === vid).map((f: any) => f.id);
+    const cerrar = async (vid: string, cambios: Record<string, unknown>) => {
+      const ids = idsDe(vid); if (!ids.length || simular) return;
+      await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), tomado: null, ...cambios }).in("id", ids);
+      ids.forEach((i: number) => cerradas.add(i));
+    };
+    const fallar = async (vid: string, error: string) => {
+      if (simular) return;
+      for (const f of filas.filter((x: any) => x.variante_id === vid)) {
+        const n = (f.intentos || 0) + 1;
+        await admin.from("canal_cola").update({ intentos: n, error, tomado: null, estado: n >= 5 ? "error" : "pendiente" }).eq("id", f.id);
+        cerradas.add(f.id);
+      }
+    };
 
     // ---- unidades que la web ya descontó y Percha todavía no (pedidos que no están en Percha) ----
     const reservado = new Map<string, number>();   // variante del canal → unidades
@@ -108,10 +158,12 @@ Deno.serve(async (req) => {
     const cps = await pag(() => admin.from("canal_pedidos").select("pedido_ext,numero_ext,venta_id,estado_ext,pago_ext,datos").eq("conexion_id", cx.id));
     for (const p of cps) enPercha.set(String(p.pedido_ext), p);
     const desde = new Date(new Date(cx.ultima_sync_pedidos || cx.creada).getTime() - 30 * 60 * 1000).toISOString();
+    let pedidosOk = true;
     try {
       for (let page = 1; page <= 5; page++) {
         const r = await fetch(`${base}/orders?per_page=100&page=${page}&updated_at_min=${encodeURIComponent(desde)}&fields=id,number,status,payment_status,products`, { headers });
-        if (!r.ok) break;
+        if (r.status === 404) break;
+        if (!r.ok) { pedidosOk = false; break; }
         const lote = await r.json(); if (!Array.isArray(lote) || !lote.length) break;
         for (const o of lote) {
           const ya = enPercha.get(String(o.id));
@@ -121,7 +173,9 @@ Deno.serve(async (req) => {
         }
         if (lote.length < 100) break;
       }
-    } catch (_) { /* si la web no responde, quedan los pedidos guardados */ }
+    } catch (_) { pedidosOk = false; }
+    // sin saber qué pedidos hay, mandar stock podría devolverle a la web unidades ya vendidas: esta vuelta no manda nada
+    if (!pedidosOk && !simular) return { conexion: cx.id, actualizadas: 0, errores: 1, error: "No se pudieron leer los pedidos de la web: se reintenta en la próxima vuelta", reconciliar };
     // 2) los guardados sin venta (sin pagar) que siguen abiertos
     for (const p of cps) {
       if (p.venta_id || p.estado_ext === "cancelled" || p.pago_ext === "refunded" || p.pago_ext === "voided") continue;
@@ -129,14 +183,18 @@ Deno.serve(async (req) => {
     }
 
     const items: any[] = [];   // de a tandas: una lista larga de ids no entra en la dirección de la consulta
-    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,talle_canal,color_canal,publicado,stock_a_decidir,de_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
+    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,talle_canal,color_canal,publicado,stock_a_decidir,de_percha,oculta_por_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
     const stocks: any[] = [];
     for (let i = 0; i < variantes.length; i += 300) { const { data } = await admin.from("v_variantes").select("id,producto_id,producto_tipo,sku,stock,fallas,producto_nombre,talle_nombre,color_nombre,activa").in("id", variantes.slice(i, i + 300)); stocks.push(...(data || [])); }
     const infoVar = new Map(stocks.map((s: any) => [s.id, s]));
-    // 18/11 · PREVENTA (sql/153): la web vende hasta «cupo» unidades por talle·color sin stock (stock real + cupo)
-    const cupoPreventa = new Map<string, number>();
+    // la prenda: si está prendida y su cupo de PREVENTA (sql/153: la web vende hasta «cupo» unidades por talle·color sin stock)
+    const cupoPreventa = new Map<string, number>(); const prodApagado = new Set<string>();
     { const pids = [...new Set(stocks.map((s: any) => s.producto_id).filter(Boolean))];
-      for (let i = 0; i < pids.length; i += 300) { const { data } = await admin.from("productos").select("id,preventa_cupo").in("id", pids.slice(i, i + 300)).gt("preventa_cupo", 0); (data || []).forEach((x: any) => cupoPreventa.set(x.id, +x.preventa_cupo)); } }
+      for (let i = 0; i < pids.length; i += 300) { const { data } = await admin.from("productos").select("id,preventa_cupo,activo").in("id", pids.slice(i, i + 300)); (data || []).forEach((x: any) => { if (+x.preventa_cupo > 0) cupoPreventa.set(x.id, +x.preventa_cupo); if (x.activo === false) prodApagado.add(x.id); }); } }
+    // un pack se calcula con sus prendas: su propia variante puede estar apagada a propósito (BOX MÁ); cuenta solo la prenda entera
+    // 01/12 (sql/157): Tienda Nube decide qué se ve; Percha manda el STOCK REAL siempre, esté la prenda prendida o no en Percha
+    // (antes, apagada = 0: una prenda de temporada oculta en la web quedaba en 0 y al volver a publicarla salía sin stock)
+    const apagada = (v: any) => !v;
     // kits: componentes y variantes de los productos componentes (para resolver talle/color)
     const kitsIds = [...new Set(stocks.filter((s: any) => s.producto_tipo === "kit").map((s: any) => s.producto_id))];
     const comps = new Map<string, any[]>(); const varsDe = new Map<string, any[]>();
@@ -151,20 +209,20 @@ Deno.serve(async (req) => {
     }
     // stock que corresponde a un ítem del canal (antes de restar lo reservado)
     const stockPara = (d: any): number => {
-      const v = infoVar.get(d.variante_id); if (!v) return 0;
-      if (v.producto_tipo !== "kit" && v.activa === false) return 0;   // talle·color sacado en Percha: en la web queda sin stock (antes se seguía vendiendo)
+      const v = infoVar.get(d.variante_id); if (apagada(v)) return 0;   // apagado en Percha (talle·color o la prenda): en la web, 0
       if (v.producto_tipo !== "kit") return Math.max(0, Math.floor((+v.stock || 0) - (+v.fallas || 0) + (cupoPreventa.get(v.producto_id) || 0)));   // las prendas con falla son solo del local; en preventa, + el cupo
-      const talle = n((d.talle_canal || "").split("/")[0]), color = n(d.color_canal);
+      const talle = tk(d.talle_canal), color = norm(d.color_canal);
       let minimo = Infinity;
       for (const c of comps.get(v.producto_id) || []) {
         let disp = 0;
         if (c.variante_id || c.filtro) disp = +c.stock || 0;
         else {
+          // mismo talle, colores mezclados; si la opción nombra un color que la prenda tiene, ese color
           const cands = varsDe.get(c.comp_producto_id) || [];
-          const exacta = cands.find((x: any) => n(x.talle_nombre) === talle && n(x.color_nombre) === color)
-            || cands.find((x: any) => n(x.talle_nombre) === talle && !x.color_nombre)
-            || (!talle ? cands.find((x: any) => n(x.color_nombre) === color && !x.talle_nombre) : null);
-          disp = exacta ? Math.max(0, (+exacta.stock || 0) - (+exacta.fallas || 0)) : 0;
+          let pool = cands.filter((x: any) => tk(x.talle_nombre) === talle);
+          if (!pool.length && !talle && new Set(cands.map((x: any) => tk(x.talle_nombre))).size === 1) pool = cands;   // la opción no dice talle y la prenda tiene uno solo
+          if (color && pool.some((x: any) => norm(x.color_nombre) === color)) pool = pool.filter((x: any) => norm(x.color_nombre) === color);
+          disp = pool.reduce((s: number, x: any) => s + Math.max(0, (+x.stock || 0) - (+x.fallas || 0)), 0);
         }
         minimo = Math.min(minimo, Math.floor(disp / (+c.cantidad || 1)));
       }
@@ -201,58 +259,64 @@ Deno.serve(async (req) => {
     const porVariante = new Map<string, any[]>();
     for (const d of items) { if (!porVariante.has(d.variante_id)) porVariante.set(d.variante_id, []); porVariante.get(d.variante_id)!.push(d); }
     const webDe = (d: any) => simular ? (enWeb.has(String(d.variante_ext)) ? enWeb.get(String(d.variante_ext)) : undefined) : (d.stock == null ? null : +d.stock);
+    const ponerVariante = async (d: any, cuerpo: Record<string, unknown>) => {
+      const r = await fetch(`${base}/products/${d.producto_ext}/variants/${d.variante_ext}`, { method: "PUT", headers, body: JSON.stringify(cuerpo) });
+      if (r.status === 429) { frenado = true; return "429"; }
+      if (r.status === 404) { await admin.from("canal_items").delete().eq("id", d.id); detalle.push(`${d.producto_ext}/${d.variante_ext}: ya no está en la web`); return "404"; }
+      if (!r.ok) return `${r.status} ${(await r.text()).slice(0, 200)}`;
+      return null;
+    };
     for (const vid of variantes) {
       if (frenado) break;
-      const todos = porVariante.get(vid) || []; if (!todos.length) continue;
+      const todos = porVariante.get(vid) || [];
+      if (!todos.length) { await cerrar(vid, { error: "sin opción en la web" }); continue; }
       const v = infoVar.get(vid); const esKit = v?.producto_tipo === "kit";
-      if (!v || genericos.has(v.producto_id) || /-SD$/i.test(v.sku || "")) { if (simular) sinTocar.push({ producto: v?.producto_nombre, por: "genérico: la web lo maneja sola" }); else if (filas.length) await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: "genérico: no se manda" }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente"); continue; }
-      // PERCHA MANDA (12/11, Diego): un talle·color que se sacó en Percha (activa = false) se saca también de la publicación de
-      // la web. Si es la única opción que le queda a esa publicación (Tienda Nube no deja borrarla), queda con stock 0.
-      if (!esKit && v.activa === false) {
-        if (simular) { sinTocar.push({ producto: v.producto_nombre, por: "sacado en Percha: se borra de la web" }); continue; }
+      if (!v || genericos.has(v.producto_id) || /-SD$/i.test(v.sku || "")) { if (simular) sinTocar.push({ producto: v?.producto_nombre, por: "genérico: la web lo maneja sola" }); else await cerrar(vid, { error: "genérico: no se manda" }); continue; }
+      // APAGADO EN PERCHA: en la web queda con stock 0. 01/12 (sql/157, «Tienda Nube manda el catálogo»): Percha ya no oculta
+      // ni muestra opciones de la web (eso lo decide Tienda Nube); solo manda el número de stock.
+      if (apagada(v)) {
+        if (simular) { if (todos.some((d: any) => d.stock != null && +(webDe(d) ?? 0) > 0)) sinTocar.push({ producto: v.producto_nombre, por: "apagado en Percha: en la web queda en 0" }); continue; }
         let fallo: string | null = null;
         for (const d of todos) {
-          const r = await fetch(`${base}/products/${d.producto_ext}/variants/${d.variante_ext}`, { method: "DELETE", headers });
-          if (r.status === 429) { frenado = true; fallo = "429"; break; }
-          if (r.ok || r.status === 404) { await admin.from("canal_items").delete().eq("id", d.id); detalle.push(`${d.producto_ext}/${d.variante_ext} ${d.talle_canal || ""} ${d.color_canal || ""}: borrada de la web (sacada en Percha)`); continue; }
-          // la última opción de la publicación no se puede borrar: queda sin stock
-          const r2 = await fetch(`${base}/products/${d.producto_ext}/variants/${d.variante_ext}`, { method: "PUT", headers, body: JSON.stringify({ stock: 0 }) });
-          if (r2.status === 429) { frenado = true; fallo = "429"; break; }
-          if (!r2.ok) { fallo = `${r.status}/${r2.status} ${(await r2.text()).slice(0, 150)}`; continue; }
+          if (d.stock == null || +d.stock === 0) continue;   // sin límite en la web, o ya en 0
+          const f = await ponerVariante(d, { stock: 0 });
+          if (f === "429") break; if (f === "404") continue;
+          if (f) { fallo = f; continue; }
           await admin.from("canal_items").update({ stock: 0, actualizado: new Date().toISOString() }).eq("id", d.id);
+          detalle.push(`${d.producto_ext}/${d.variante_ext} ${d.talle_canal || ""} ${d.color_canal || ""}: ${d.stock} → 0 (apagada en Percha)`);
         }
-        if (fallo === "429") break;
-        const fila = filas.find((f: any) => f.variante_id === vid);
-        if (fallo) { err++; if (fila) await admin.from("canal_cola").update({ intentos: (fila.intentos || 0) + 1, error: fallo, estado: (fila.intentos || 0) + 1 >= 5 ? "error" : "pendiente" }).eq("id", fila.id); }
-        else { ok++; await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: "sacada en Percha: borrada de la web" }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente"); }
+        if (frenado) break;
+        if (fallo) { err++; await fallar(vid, fallo); } else { ok++; await cerrar(vid, { error: "apagada en Percha: en 0 en la web" }); }
         continue;
       }
+      const vivos = todos.filter((d: any) => !d._borrada);
       // lo que está oculto en la web no se toca (publicaciones viejas o pausadas), salvo que la conexión diga tener en cuenta los ocultos
       // o que la publicación la haya creado Percha (prenda nueva, oculta hasta que tenga fotos: el stock tiene que estar, 12/11)
       const oculto = (d: any) => !cx.incluir_ocultos && !d.de_percha && (simular && body.todo ? visible.get(String(d.variante_ext)) === false : d.publicado === false);
-      const ocultos = todos.filter(oculto);
-      if (ocultos.length === todos.length) { if (simular) sinTocar.push({ producto: v.producto_nombre, por: "oculto en la web" }); else await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: "oculto en la web: no se manda" }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente"); continue; }
+      const ocultos = vivos.filter(oculto);
+      if (ocultos.length === vivos.length) { if (simular) sinTocar.push({ producto: v.producto_nombre, por: "oculto en la web" }); else await cerrar(vid, { error: "oculto en la web: no se manda" }); continue; }
       // conexión nueva con stock distinto: se espera la decisión (si ya coinciden, se destraba sola)
-      const aDecidir = todos.filter((d: any) => d.stock_a_decidir && !oculto(d));
+      const aDecidir = vivos.filter((d: any) => d.stock_a_decidir && !oculto(d));
       if (aDecidir.length) {
-        const webTot = todos.filter((d: any) => !oculto(d) && webDe(d) != null).reduce((a: number, d: any) => a + (+(webDe(d) ?? 0) || 0), 0), perTot = stockPara(aDecidir[0]);   // la web puede repartirla en varias publicaciones: el total
+        const webTot = vivos.filter((d: any) => !oculto(d) && webDe(d) != null).reduce((a: number, d: any) => a + (+(webDe(d) ?? 0) || 0), 0), perTot = stockPara(aDecidir[0]);   // la web puede repartirla en varias publicaciones: el total
         if (webTot === perTot) { if (!simular) await admin.from("canal_items").update({ stock_a_decidir: false }).in("id", aDecidir.map((d: any) => d.id)); aDecidir.forEach((d: any) => d.stock_a_decidir = false); }
         else {
           if (simular) sinTocar.push({ producto: v.producto_nombre, por: `a decidir: web ${webTot}, Percha ${perTot}` });
-          else await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: `a decidir: web ${webTot}, Percha ${perTot}` }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente");
+          else await cerrar(vid, { error: `a decidir: web ${webTot}, Percha ${perTot}` });
           continue;
         }
       }
       // las publicaciones sin límite de stock (gift cards, cajas sorpresa) no se tocan
-      let destinos = todos.filter((d: any) => !oculto(d) && webDe(d) !== null);
-      if (!destinos.length) { if (simular) sinTocar.push({ producto: v.producto_nombre, por: "sin límite de stock en la web" }); else await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: "sin límite en la web: no se manda" }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente"); continue; }
+      let destinos = vivos.filter((d: any) => !oculto(d) && webDe(d) !== null);
+      if (!destinos.length) { if (simular) sinTocar.push({ producto: v.producto_nombre, por: "sin límite de stock en la web" }); else await cerrar(vid, { error: "sin límite en la web: no se manda" }); continue; }
       // varias publicaciones de la web para una sola prenda de Percha (la web separa talles que Percha tiene juntos):
       // el total de la web tiene que ser el de Percha; se respeta cómo lo reparte la web y solo se corrige la diferencia
       const bolsa = !esKit && destinos.length > 1;
       if (bolsa && !simular) {
         const r = await fetch(`${base}/products/${destinos[0].producto_ext}?fields=id,variants`, { headers });   // lo de la web ahora, no lo último que se mandó
+        if (r.status === 429) { frenado = true; break; }
         if (r.ok) { const p = await r.json(); const vivo = new Map((p.variants || []).map((x: any) => [String(x.id), x.stock == null ? null : +x.stock])); destinos = destinos.map((d: any) => vivo.has(String(d.variante_ext)) ? { ...d, stock: vivo.get(String(d.variante_ext)) } : d).filter((d: any) => d.stock !== null); }
-        if (!destinos.length) continue;
+        if (!destinos.length) { await cerrar(vid, { error: "sin límite en la web: no se manda" }); continue; }
       }
       const valores = new Map<number, number>();
       if (bolsa) {
@@ -276,21 +340,18 @@ Deno.serve(async (req) => {
           continue;
         }
         if (+d.stock === valor) continue;
-        const r = await fetch(`${base}/products/${d.producto_ext}/variants/${d.variante_ext}`, { method: "PUT", headers, body: JSON.stringify({ stock: valor }) });
-        if (r.status === 429) { frenado = true; fallo = "429"; break; }   // la web pide esperar: sigue en la próxima vuelta, sin contar intento
-        if (!r.ok) { fallo = `${r.status} ${(await r.text()).slice(0, 200)}`; break; }
+        const f = await ponerVariante(d, { stock: valor });
+        if (f === "429") break; if (f === "404") continue;
+        if (f) { fallo = f; break; }
         await admin.from("canal_items").update({ stock: valor, actualizado: new Date().toISOString() }).eq("id", d.id);
         detalle.push(`${d.producto_ext}/${d.variante_ext} ${d.talle_canal || ""} ${d.color_canal || ""}: ${d.stock} → ${valor}${res ? ` (−${res} de pedidos sin cargar)` : ""}`);
       }
       if (simular) continue;
-      const fila = filas.find((f: any) => f.variante_id === vid);
-      if (fallo === "429") break;
-      if (fallo) { err++; if (fila) await admin.from("canal_cola").update({ intentos: (fila.intentos || 0) + 1, error: fallo, estado: (fila.intentos || 0) + 1 >= 5 ? "error" : "pendiente" }).eq("id", fila.id); }
-      else { ok++; if (fila) await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: null, stock_anterior: anterior, stock_enviado: enviado }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente");
-             else await admin.from("canal_cola").update({ estado: "hecho", hecho: new Date().toISOString(), error: "enviado a pedido" }).eq("conexion_id", cx.id).eq("variante_id", vid).eq("estado", "pendiente"); }
+      if (frenado) break;   // la web pide esperar: lo tomado vuelve a la cola, sin contar intento
+      if (fallo) { err++; await fallar(vid, fallo); }
+      else { ok++; await cerrar(vid, filas.length ? { error: null, stock_anterior: anterior, stock_enviado: enviado } : { error: "enviado a pedido" }); }
     }
-    if (simular) { resumen.push({ conexion: cx.id, revisadas: variantes.length, items_canal: items.length, en_web: enWeb.size, pedidos_sin_cargar: pedidosReservando, diferencias, sin_tocar: sinTocar }); continue; }
-    resumen.push({ conexion: cx.id, actualizadas: ok, errores: err, cambios: detalle, pedidos_sin_cargar: pedidosReservando });
+    if (simular) return { conexion: cx.id, revisadas: variantes.length, items_canal: items.length, en_web: enWeb.size, pedidos_sin_cargar: pedidosReservando, diferencias, sin_tocar: sinTocar };
+    return { conexion: cx.id, actualizadas: ok, errores: err, frenado, cambios: detalle, pedidos_sin_cargar: pedidosReservando, reconciliar };
   }
-  return json({ ok: true, resumen });
 });

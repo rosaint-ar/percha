@@ -25,6 +25,11 @@ Deno.serve(async (req) => {
   if (cx.canal !== "tiendanube") return json({ error: "Por ahora solo Tienda Nube" }, 400);
   const { data: sec } = await admin.from("conexion_secretos").select("access_token").eq("conexion_id", cx.id).maybeSingle();
   if (!sec) return json({ error: "La conexión no tiene token: volvé a conectar" }, 400);
-  const r = await sincronizarCatalogo(admin, cx, sec.access_token, { simular: !!body.simular });
+  const inicio = new Date().toISOString();
+  let r: any;
+  try { r = await sincronizarCatalogo(admin, cx, sec.access_token, { simular: !!body.simular }); }
+  catch (err) { r = { error: String((err as Error)?.message || err).slice(0, 300), status: 500 }; }
+  // 21/11: cada lectura queda anotada (Salud de la web)
+  if (!body.simular) await admin.from("fn_corridas").insert({ funcion: "tn-sincronizar", conexion_id: cx.id, inicio, ok: !r.error, errores: r.error ? 1 : 0, resumen: r.error ? { error: r.error } : { productos: r.productos, variantes: r.variantes, guardadas: r.guardadas, propuestas: r.propuestas, sin_cruzar: r.sin_cruzar, fotos_error: r.fotos?.error } });
   return json(r, r.error ? (r.status || 500) : 200);
 });
