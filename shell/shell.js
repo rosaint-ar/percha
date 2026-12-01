@@ -191,12 +191,13 @@
     { id: 'informes', label: 'Informes', href: '#', icono: 'informes', prox: true, p: 'inicio' },
     { grupo: 'Sistema', p: ['conexiones', 'configuracion'] },
     { id: 'conexiones', label: 'Conexiones', href: 'conexiones/conexiones.html', icono: 'conexiones', p: 'conexiones' },
+    { id: 'web-revisar', label: 'Web para revisar', href: 'conexiones/alertas.html', icono: 'conexiones', p: 'conexiones' },
     { id: 'configuracion', label: 'Configuración', href: 'configuracion/empresa.html', icono: 'config', p: 'configuracion' },
     { grupo: 'Ayuda', p: 'instructivo' },
     { id: 'instructivo', label: 'Instructivo', href: 'ayuda/instructivo.html', icono: 'ayuda', p: 'instructivo' }
   ];
   // qué permiso pide cada pantalla (data-page del body); la primera permitida es adonde se manda a quien no puede
-  const PERMISO_PAGINA = { instructivo: 'instructivo', pedidos: ['vender', 'compras'], inicio: 'inicio', pos: 'vender', caja: 'vender', ventas: ['ventas_todas', 'ventas_propias'], envios: 'vender', productos: 'catalogo_ver', catalogo: 'catalogo_ver', etiquetas: 'catalogo_ver', inventario: 'catalogo_ver', generales: 'catalogo_ver', conteo: 'catalogo_editar', compras: 'compras', conexiones: 'conexiones', configuracion: 'configuracion' };
+  const PERMISO_PAGINA = { instructivo: 'instructivo', pedidos: ['vender', 'compras'], inicio: 'inicio', pos: 'vender', caja: 'vender', ventas: ['ventas_todas', 'ventas_propias'], envios: 'vender', productos: 'catalogo_ver', catalogo: 'catalogo_ver', etiquetas: 'catalogo_ver', inventario: 'catalogo_ver', generales: 'catalogo_ver', conteo: 'catalogo_editar', compras: 'compras', conexiones: 'conexiones', 'web-revisar': 'conexiones', configuracion: 'configuracion' };
   const permite = p => !p || [].concat(p).some(k => APP.puede(k));
   function pintarLateral() {
     const pagina = body.dataset.page, esAdmin = APP.esAdmin;

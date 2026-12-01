@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web para revisar · Percha</title>
+<meta name="app-root" content="../">
+<link rel="stylesheet" href="../shell/shell.css?v=202612011743">
+<style>
+  .wa-cats{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;margin-bottom:12px}
+  .wa-cat{border:1px solid var(--linea);background:var(--superficie-2);border-radius:12px;padding:9px 12px;text-align:left;cursor:pointer;font:500 12.5px var(--f-ui);color:var(--tinta-2);display:flex;gap:10px;align-items:center}
+  .wa-cat b{font:800 19px var(--f-mono);color:var(--tinta);min-width:28px}
+  .wa-cat.p1 b{color:var(--error)}.wa-cat.p2 b{color:var(--aviso)}.wa-cat.p3 b{color:var(--tinta-3)}
+  .wa-cat.on{border-color:var(--acento);background:var(--lila-suave)}
+  .wa-barra{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+  .wa-it{background:var(--superficie-2);border:1px solid var(--linea);border-left:4px solid var(--linea);border-radius:12px;padding:11px 14px;margin-bottom:8px}
+  .wa-it.p1{border-left-color:var(--error)}.wa-it.p2{border-left-color:var(--aviso)}.wa-it.p3{border-left-color:var(--tinta-3)}
+  .wa-it h3{margin:0;font-size:14.5px;line-height:1.3}
+  .wa-it p{margin:4px 0 0;font-size:13px;color:var(--tinta-2)}
+  .wa-it .wa-tipo{font:600 10.5px var(--f-mono);letter-spacing:.06em;text-transform:uppercase;color:var(--tinta-3)}
+  .wa-acc{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .wa-vacio{padding:40px;text-align:center;color:var(--tinta-3)}
+  .wa-nota{font-size:13px;color:var(--tinta-2);background:var(--lila-suave);border-radius:12px;padding:10px 14px;margin-bottom:12px}
+</style>
+</head>
+<body data-page="web-revisar" data-etq="Conexiones" data-title="Web para revisar" data-subtitle="Lo que no coincide entre Tienda Nube y Percha. Tienda Nube manda: lo que se corrige en la web llega solo.">
+<main class="app">
+  <div class="wa-nota" id="estado">Buscando…</div>
+  <div class="wa-cats" id="cats"></div>
+  <div class="wa-barra">
+    <div class="buscador" style="min-width:260px;flex:1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input id="q" placeholder="Buscar prenda, código, color…" autocomplete="off"></div>
+    <label style="display:flex;gap:6px;align-items:center;font-size:13px"><input type="checkbox" id="ver-info"> Mostrar también las informativas</label>
+  </div>
+  <div id="lista"><div class="wa-vacio">Buscando…</div></div>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="../shared/supabase.js?v=202612011743"></script>
+<script src="../shell/shell.js?v=202612011743"></script>
+<script src="../shared/cruce.js?v=202612011743"></script>
+<script>
+// Percha · Web para revisar (sql/159-160, 01/12/2026). Las alertas las deja la lectura automática Tienda Nube → Percha cada
+// 30 minutos. «Ya lo revisé» = no vuelve a avisar lo mismo. Los botones (conectar, crear, decidir stock) la marcan resuelta: si
+// en la próxima lectura el problema sigue, vuelve a aparecer sola.
+APP.ready.then(async () => {
+  const { fmt, esc, $, $$, toast, confirmar, mensajeError } = APP, e = APP.empresa.id;
+  if (!APP.esAdmin) { $('main').innerHTML = '<div class="card"><p>Solo administración revisa la conexión con la web.</p></div>'; return; }
+  const TIPOS = {
+    lectura_web: 'La lectura de la web falló', pedido_sin_descontar: 'Pedidos de la web que no descontaron stock', stock_a_decidir: 'Stock distinto al conectar',
+    prenda_nueva: 'Prendas nuevas en la web', opcion_sin_conectar: 'Opciones de la web sin conectar', precios_distintos_web: 'Precios distintos en la web',
+    oferta_mal_cargada: 'Ofertas mal cargadas en la web', oferta_solo_percha: 'Ofertas que están solo en Percha', codigo_distinto: 'Código distinto',
+    sin_lugar_en_la_web: 'Stock sin lugar en la web', nombre_distinto: 'Talle o color escrito distinto' };
+  const ORDEN = Object.keys(TIPOS);
+  const { data: cxs } = await sb.from('conexiones').select('id').eq('empresa_id', e).eq('canal', 'tiendanube').limit(1);
+  const cx = (cxs || [])[0]?.id;
+  let A = [], filtro = null;
+  async function cargar() {
+    const [{ data, error }, { data: lec }] = await Promise.all([
+      sb.from('web_alertas').select('*').eq('empresa_id', e).eq('estado', 'abierta').order('prioridad').order('creada'),
+      sb.from('maestro_lecturas').select('estado,fin,inicio').eq('empresa_id', e).order('id', { ascending: false }).limit(1)]);
+    if (error) { $('#lista').innerHTML = `<div class="wa-vacio">No pude leer las alertas: ${esc(mensajeError(error))}</div>`; return; }
+    A = data || [];
+    const l = (lec || [])[0];
+    $('#estado').innerHTML = l ? (l.estado === 'leyendo' ? `Leyendo la web ahora (empezó ${fmt.fechaHora(l.inicio)})…` : l.estado === 'listo' ? `Última lectura de la web: <b>${fmt.fechaHora(l.fin)}</b>. Se lee sola cada 30 minutos.` : `La última lectura falló (${fmt.fechaHora(l.fin)}): se reintenta sola.`) : 'Todavía no se leyó la web.';
+    pintar();
+  }
+  function pintar() {
+    const info = $('#ver-info').checked, q = APP.normalizar ? APP.normalizar($('#q').value) : $('#q').value.toLowerCase();
+    const vis = A.filter(a => info || a.prioridad < 3);
+    const cuenta = t => vis.filter(a => a.tipo === t).length;
+    $('#cats').innerHTML = ORDEN.filter(t => cuenta(t)).map(t => { const p = (vis.find(a => a.tipo === t) || {}).prioridad || 2; return `<button class="wa-cat p${p}${filtro === t ? ' on' : ''}" data-t="${t}"><b>${fmt.num(cuenta(t))}</b>${esc(TIPOS[t])}</button>`; }).join('');
+    $$('[data-t]').forEach(b => b.onclick = () => { filtro = filtro === b.dataset.t ? null : b.dataset.t; pintar(); });
+    const lista = vis.filter(a => (!filtro || a.tipo === filtro) && (!q || (a.titulo + ' ' + (a.detalle || '')).toLowerCase().includes(q)))
+      .sort((x, y) => x.prioridad - y.prioridad || ORDEN.indexOf(x.tipo) - ORDEN.indexOf(y.tipo) || String(x.titulo).localeCompare(y.titulo));
+    if (!lista.length) { $('#lista').innerHTML = `<div class="wa-vacio">${A.length ? 'Nada con ese filtro.' : '✓ Todo coincide entre Tienda Nube y Percha.'}</div>`; return; }
+    $('#lista').innerHTML = lista.slice(0, 300).map(a => `<div class="wa-it p${a.prioridad}">
+      <div class="wa-tipo">${esc(TIPOS[a.tipo] || a.tipo)}</div><h3>${esc(a.titulo)}</h3><p>${esc(a.detalle || '')}</p>
+      <div class="wa-acc">${acciones(a)}<button class="btn chico" data-ok="${a.id}" title="No vuelve a avisar lo mismo">Ya lo revisé</button></div></div>`).join('')
+      + (lista.length > 300 ? `<div class="wa-vacio">Y ${fmt.num(lista.length - 300)} más: usá el buscador o los filtros.</div>` : '');
+    $$('[data-ok]').forEach(b => b.onclick = async () => { b.disabled = true; const { error } = await sb.rpc('web_alerta_descartar', { p_id: +b.dataset.ok }); if (error) { toast(mensajeError(error), 'error'); b.disabled = false; return; } A = A.filter(x => x.id !== +b.dataset.ok); pintar(); refrescarPendientes(); });
+    $$('[data-acc]').forEach(b => b.onclick = () => accion(b.dataset.acc, A.find(x => x.id === +b.dataset.id), b));
+  }
+  const ficha = a => a.producto_id ? `<a class="btn chico" href="../catalogo/producto.html?id=${a.producto_id}">Abrir la ficha</a>` : '';
+  function acciones(a) {
+    const b = (acc, txt, pri) => `<button class="btn chico${pri ? ' primario' : ''}" data-acc="${acc}" data-id="${a.id}">${txt}</button>`;
+    switch (a.tipo) {
+      case 'stock_a_decidir': return b('vale_web', 'Vale el stock de la web', true) + b('vale_percha', 'Vale el de Percha');
+      case 'prenda_nueva': return b('crear', 'Crear en Percha', true);
+      case 'opcion_sin_conectar': case 'codigo_distinto': case 'nombre_distinto': return b('conectar', 'Conectar a mano…', a.tipo === 'opcion_sin_conectar') + ficha(a);
+      case 'pedido_sin_descontar': return '<a class="btn chico" href="../caja/ventas.html">Ver ventas</a>';
+      default: return ficha(a);
+    }
+  }
+  async function accion(acc, a, btn) {
+    btn.disabled = true;
+    try {
+      if (acc === 'vale_web' || acc === 'vale_percha') {
+        const { error } = await sb.rpc('canal_decidir_stock', { p_variante: a.variante_id, p_vale: acc === 'vale_web' ? 'web' : 'percha' }); if (error) throw error;
+        if (window.empujarStock) empujarStock();
+      } else if (acc === 'crear') {
+        if (!await confirmar(`Crear «${a.titulo}» en Percha con sus talles, colores, precio y stock de la web.`, 'Crear')) { btn.disabled = false; return; }
+        const { data, error } = await sb.rpc('canal_crear_producto', { p_conexion: cx, p_producto_ext: a.publicacion_ext });
+        if (error) { if (/no está en el canal/i.test(error.message)) { toast('Todavía no está en la copia de la web: se completa sola en la próxima lectura (cada 30 min).', 'error'); btn.disabled = false; return; } throw error; }
+        toast('Creada en Percha' + (data && data.codigo ? ' con el código ' + data.codigo : ''));
+      } else if (acc === 'conectar') {
+        const { data: it } = await sb.from('canal_items').select('id,nombre,valores').eq('conexion_id', cx).eq('variante_ext', a.opcion_ext).maybeSingle();
+        if (!it) { toast('Todavía no está en la copia de la web: se completa sola en la próxima lectura (cada 30 min).', 'error'); btn.disabled = false; return; }
+        const r = await CRUCE.elegir({ titulo: 'Conectar con un talle·color de Percha', sub: esc(it.nombre) + ' · «' + esc(it.valores || '') + '»', q: (a.titulo || '').split('·')[0].replace(/[«»]/g, ' ').trim() });
+        if (!r || r === 'quitar') { btn.disabled = false; return; }
+        if (!await CRUCE.conectar(it.id, r.variante.id)) { btn.disabled = false; return; }
+        if (window.empujarStock) empujarStock();
+      }
+      await sb.rpc('web_alerta_resolver', { p_id: a.id });
+      A = A.filter(x => x.id !== a.id); pintar(); refrescarPendientes(); toast('Listo');
+    } catch (err) { toast(mensajeError(err), 'error'); btn.disabled = false; }
+  }
+  const refrescarPendientes = () => { if (window.PENDIENTES) PENDIENTES.refrescar(); };
+  $('#q').oninput = () => pintar(); $('#ver-info').onchange = () => pintar();
+  await cargar();
+});
+</script>
+</body>
+</html>

@@ -73,6 +73,8 @@
       listasCache ? Promise.resolve(listasCache) : (window.PRECIOS ? PRECIOS.cargar(sb, APP.empresa.id).then(c => { pctxCache = c; return (listasCache = PRECIOS.delLocal(c)); }) : sb.from('listas_precios').select('id,nombre,porcentaje,predeterminada').eq('empresa_id', APP.empresa.id).eq('activa', true).order('orden').then(r => (listasCache = r.data || [])))]);
     if (error || !d) { toast(error ? mensajeError(error) : 'No se encontró la prenda', 'error'); return; }
     const v = d.variante, pr = d.producto, admin = APP.esAdmin, puede = APP.rol !== 'visor';
+    // 01/12 (Tienda Nube manda): si este talle·color está en la web, su precio se cambia en Tienda Nube
+    const { count: enWeb } = await sb.from('canal_items').select('id', { count: 'exact', head: true }).eq('variante_id', v.id);
     const actual = Math.round(+v.stock || 0);
     const precioBase = +(v.precio != null ? v.precio : pr.precio) || 0;
     // estado editable
@@ -138,7 +140,7 @@
         <details class="pr-mas"${op.abrirMas ? ' open' : ''}><summary>Código de barras, precio de este talle, etiquetas y movimientos</summary>
           <div class="fila c2" style="margin-top:10px">
             <div class="campo"><label>Código de barras</label><input id="pr-ean" value="${esc(v.ean || '')}" ${admin ? '' : 'disabled'}></div>
-            <div class="campo"><label>Precio distinto para ${esc(nom)}</label><input id="pr-precio" type="text" inputmode="decimal" value="${v.precio != null && +v.precio !== +pr.precio ? +v.precio : ''}" placeholder="Vacío = ${fmt.pesos(pr.precio)}, como el resto" ${admin ? '' : 'disabled'}><span class="ayuda">Solo si este talle o color vale distinto (ej. el XXL más caro). Vacío: usa el precio del producto.</span></div>
+            <div class="campo"><label>Precio distinto para ${esc(nom)}</label><input id="pr-precio" type="text" inputmode="decimal" value="${v.precio != null && +v.precio !== +pr.precio ? +v.precio : ''}" placeholder="${enWeb ? 'Se cambia en Tienda Nube' : 'Vacío = ' + fmt.pesos(pr.precio) + ', como el resto'}" ${admin && !enWeb ? '' : 'disabled'}><span class="ayuda">Solo si este talle o color vale distinto (ej. el XXL más caro). Vacío: usa el precio del producto.</span></div>
           </div>
           ${porDep.length > 1 && puede ? `<div class="campo"><label>Depósito donde se ajusta</label><select id="pr-dep">${porDep.map(x => `<option value="${x.id}" ${x.principal ? 'selected' : ''}>${esc(x.nombre)}</option>`).join('')}</select></div>` : ''}
           <div style="display:flex;gap:8px;align-items:flex-end"><div class="campo" style="margin:0;width:130px"><label>Etiquetas</label><input id="pr-etq" type="number" min="1" value="${Math.max(1, actual)}"></div><button type="button" class="btn" id="pr-etq-b">Agregar a etiquetas</button></div>

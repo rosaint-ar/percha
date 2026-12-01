@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Producto · Percha</title>
 <meta name="app-root" content="../">
-<link rel="stylesheet" href="../shell/shell.css?v=202611211254">
+<link rel="stylesheet" href="../shell/shell.css?v=202612011743">
 <style>
   .dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
   .dos>.card{min-width:0;overflow-x:auto}
@@ -124,6 +124,7 @@
 
   <div class="card" id="ficha">
     <div class="card-cab"><div><h2>Ficha</h2></div><div class="acciones" id="acc-ficha"></div></div>
+    <div id="aviso-web" hidden style="background:var(--lila-suave);border:1px solid var(--linea);border-radius:12px;padding:10px 14px;margin-bottom:12px;font-size:13.5px"></div>
     <form id="form" autocomplete="off">
       <div class="fila c4" id="fila-nueva" style="display:none">
         <div class="campo" style="grid-column:span 2;position:relative"><label>Parecida a <small style="font-weight:400;color:var(--tinta-3)">(opcional: copia familia, precio, costo, proveedor y talles, y te da el código que sigue)</small></label><input id="parecida" placeholder="Escribí el nombre o el código de una parecida (ej. pia, catherine)…" autocomplete="off"><div class="sug-par" id="sug-par" hidden></div></div>
@@ -185,10 +186,10 @@
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../shared/supabase.js?v=202611211254"></script>
-<script src="../shared/precios.js?v=202611211254"></script>
-<script src="../shared/prenda.js?v=202611211254"></script>
-<script src="../shell/shell.js?v=202611211254"></script>
+<script src="../shared/supabase.js?v=202612011743"></script>
+<script src="../shared/precios.js?v=202612011743"></script>
+<script src="../shared/prenda.js?v=202612011743"></script>
+<script src="../shell/shell.js?v=202612011743"></script>
 <script>
 APP.ready.then(async () => {
   const { fmt, esc, $, $$ , toast, modal, confirmar, mensajeError } = APP, e = APP.empresa.id;
@@ -245,6 +246,7 @@ APP.ready.then(async () => {
     form.tiene_variantes.value = String(producto.tiene_variantes); form.activo.value = String(producto.activo); form.publicar_web.value = String(producto.publicar_web !== false); form.web_por_color.value = producto.web_por_color == null ? '' : String(producto.web_por_color); form.preventa_cupo.value = producto.preventa_cupo || ''; form.preventa_entrega.value = producto.preventa_entrega || ''; estadoWeb(); pintarPreventa(); form.es_generico.value = String(!!producto.es_generico);
     $('#stock-total').value = fmt.num(variantes.reduce((s, x) => s + (+x.stock || 0), 0));
     $('#ayuda-ean').textContent = producto.tiene_variantes ? 'Con variantes, el código de barras va en cada talle y color.' : '';
+    await bloquearSiEstaEnLaWeb();
     pintarPrecios(); pintarAcciones(); pintarMargen(); pintarFotos(); pintarHistorial(); cargarPctx(); pintarCatsWeb();
     pintarGenerico();
     if (producto.tipo === 'kit') { $('#card-matriz').style.display = 'none'; $('#card-kit').style.display = ''; await pintarKit(); }
@@ -747,6 +749,22 @@ APP.ready.then(async () => {
   }
   form.precio.addEventListener('input', pintarPrecios);
 
+  // ---------- TIENDA NUBE MANDA (01/12/2026, sql/157-160) ----------
+  // Si la prenda está en la web, el nombre, los talles y colores, el precio y las fotos se cambian en Tienda Nube y llegan solos a
+  // Percha (cada 30 min). Acá se ven pero no se editan. Lo que es solo del local (costo, listas, familia, código de barras…) sí.
+  // El interruptor de la oferta decide si la oferta de la web vale también en la caja (oferta_web_en_local).
+  let enLaWeb = false;
+  async function bloquearSiEstaEnLaWeb() {
+    const { count } = await sb.from('canal_items').select('id,variantes!inner(producto_id)', { count: 'exact', head: true }).eq('variantes.producto_id', id);
+    enLaWeb = (count || 0) > 0 && producto.tipo !== 'kit' && !producto.es_generico;
+    for (const k of ['nombre', 'precio']) { form[k].readOnly = enLaWeb; form[k].title = enLaWeb ? 'Se cambia en Tienda Nube' : ''; form[k].style.background = enLaWeb ? 'var(--relleno)' : ''; }
+    const av = $('#aviso-web'); av.hidden = !enLaWeb; if (!enLaWeb) return;
+    const { data: donde } = await sb.rpc('oferta_web_donde', { p_producto: id });
+    av.innerHTML = `🔒 <b>Esta prenda está en Tienda Nube.</b> El nombre, los talles y colores, el precio y las fotos se cambian allá y llegan solos a Percha (cada 30 minutos).`
+      + (donde ? `<label style="display:flex;gap:8px;align-items:center;margin-top:8px;font-weight:600"><input type="checkbox" id="of-local" ${donde === 'local' ? 'checked' : ''} ${APP.esAdmin ? '' : 'disabled'}> La oferta de la web vale también en el local (la caja la cobra igual)</label>` : '');
+    const ch = $('#of-local'); if (ch) ch.onchange = async () => { ch.disabled = true; const { error } = await sb.rpc('oferta_web_en_local', { p_producto: id, p_si: ch.checked }); ch.disabled = false; if (error) { toast(mensajeError(error), 'error'); ch.checked = !ch.checked; return; } toast(ch.checked ? 'La oferta vale también en el local' : 'La oferta queda solo para la web'); if (typeof cargarPctx === 'function') cargarPctx(); };
+  }
+
   // ---------- matriz ----------
   function pintarMatriz() {
     const m = $('#matriz');
@@ -756,7 +774,7 @@ APP.ready.then(async () => {
       const b = $('#btn-unico'); if (b) b.onclick = () => abrirVariante(v);
       $('#btn-agregar-variantes').style.display = 'none'; return;
     }
-    $('#btn-agregar-variantes').style.display = '';
+    $('#btn-agregar-variantes').style.display = enLaWeb ? 'none' : '';
     if (!variantes.length) { m.innerHTML = '<p class="vacio">Todavía no tiene talles ni colores. Agregalos con el botón de arriba.</p>'; return; }
     const ts = [...new Map(variantes.map(v => [v.talle || '', { c: v.talle || '', n: v.talle_nombre || 'Sin talle', o: v.talle_orden ?? 999 }])).values()].sort((a, b) => a.o - b.o);
     const cs = [...new Map(variantes.map(v => [v.color || '', { c: v.color || '', n: v.color_nombre || 'Sin color', hex: v.color_hex }])).values()].sort((a, b) => a.n.localeCompare(b.n));
@@ -816,19 +834,26 @@ APP.ready.then(async () => {
       // solo se agregan las combinaciones de un talle o color RECIÉN tildado (si la prenda tenía la grilla incompleta a
       // propósito, no se completa sola ni vuelve lo que se había sacado de a una)
       const nuevoEje = ([t, c]) => !activas.length || (t && !t0.has(t)) || (c && !c0.has(c));
-      const crear = combos.filter(nuevoEje).filter(([t, c]) => !de(t, c)), prender = combos.filter(nuevoEje).map(([t, c]) => de(t, c)).filter(v => v && !v.activa);
+      // 21/11 (KATIE «Único»): un color cargado «sin talle» que recibe SU talle (se elige uno solo) se queda con la MISMA
+      // variante y le cambia el talle: conserva stock, ventas y su opción de la web (que se renombra sola, sql/155). Antes se
+      // creaba otra, el stock había que pasarlo a mano y la web borraba la opción vieja y creaba una nueva oculta y sin foto.
+      const tUnico = selT.size === 1 ? [...selT][0] : null;
+      const convertir = tUnico ? activas.filter(v => !v.talle_id && (v.color_id ? selC.has(v.color_id) : !selC.size)
+        && !activas.some(o => o.talle_id && (o.color_id || null) === (v.color_id || null)) && !de(tUnico, v.color_id || null)) : [];
+      const convC = new Set(convertir.map(v => v.color_id || null));
+      const crear = combos.filter(nuevoEje).filter(([t, c]) => !de(t, c)).filter(([t, c]) => !(t === tUnico && convC.has(c))), prender = combos.filter(nuevoEje).map(([t, c]) => de(t, c)).filter(v => v && !v.activa);
       const queda = v => (v.talle_id ? selT.has(v.talle_id) : !selT.size) && (v.color_id ? selC.has(v.color_id) : !selC.size);
-      const salen = activas.filter(v => !queda(v)), conStock = salen.filter(v => stockDe(v.id) !== 0), apagar = salen.filter(v => stockDe(v.id) === 0);
-      return { crear, prender, apagar, conStock };
+      const salen = activas.filter(v => !queda(v) && !convertir.includes(v)), conStock = salen.filter(v => stockDe(v.id) !== 0), apagar = salen.filter(v => stockDe(v.id) === 0);
+      return { crear, prender, apagar, conStock, convertir, tUnico };
     };
     const pintar = () => {
       const tEsc = talles.filter(t => t.escala_id === escActiva).sort((a, b) => a.orden - b.orden);
       const q = nrm(busca), cs = q ? colores.filter(c => nrm(c.nombre + ' ' + c.codigo).includes(q)) : colores;
       const grupos = {}; cs.forEach(c => (grupos[c.grupo || 'Otros'] = grupos[c.grupo || 'Otros'] || []).push(c));
       const nombresG = Object.keys(grupos).sort((a, b) => (GRUPOS.indexOf(a) + 1 || 99) - (GRUPOS.indexOf(b) + 1 || 99));
-      const P = plan(), nAlta = P.crear.length + P.prender.length, nBaja = P.apagar.length, hay = nAlta + nBaja;
+      const P = plan(), nAlta = P.crear.length + P.prender.length, nBaja = P.apagar.length, hay = nAlta + nBaja + P.convertir.length;
       const enOtras = [...selT].filter(t => !tEsc.some(x => x.id === t));
-      const resumen = [nAlta ? '<b>+' + nAlta + '</b> para agregar' : '', nBaja ? '<b>−' + nBaja + '</b> para sacar' : '', P.conStock.length ? '<span style="color:var(--peligro)">' + P.conStock.length + ' con stock no se sacan</span>' : ''].filter(Boolean).join(' · ') || 'Sin cambios';
+      const resumen = [P.convertir.length ? '<b>' + P.convertir.length + '</b> «sin talle» pasan a ' + esc(nomT(P.tUnico)) + ' (con su stock)' : '', nAlta ? '<b>+' + nAlta + '</b> para agregar' : '', nBaja ? '<b>−' + nBaja + '</b> para sacar' : '', P.conStock.length ? '<span style="color:var(--peligro)">' + P.conStock.length + ' con stock no se sacan</span>' : ''].filter(Boolean).join(' · ') || 'Sin cambios';
       $('#av', m).innerHTML = `<h2>Talles y colores</h2><p class="sub">Marcado = la prenda lo tiene. Tocá para sumar o sacar; al guardar se crean las combinaciones nuevas y se sacan las destildadas.</p>
         <div class="av-sec">Talles ${selT.size ? '<small>' + selT.size + ' elegidos' + (enOtras.length ? ' (' + enOtras.map(t => esc(nomT(t))).join(', ') + ' en otra escala)' : '') + '</small>' : '<small>sin talle</small>'}</div>
         <div class="av-escalas">${ordenEsc.map(s => `<button type="button" class="av-esc${s.id === escActiva ? ' on' : ''}" data-esc="${s.id}">${esc(s.nombre)}${talles.some(t => t.escala_id === s.id && selT.has(t.id)) ? ' ●' : ''}${deFam.includes(s.id) ? ' <small>de la familia</small>' : ''}</button>`).join('')}</div>
@@ -880,13 +905,19 @@ APP.ready.then(async () => {
         }
         const nuevas = P.crear.map(([t, c]) => { const T = talles.find(x => x.id === t), C = colores.find(x => x.id === c); return APP.conEmpresa({ producto_id: id, talle_id: t || null, color_id: c || null, sku: [producto.codigo, T && T.codigo, C && C.codigo].filter(Boolean).join('-') }); });
         const errores = [];
+        // el «sin talle» toma su talle (misma variante: stock, ventas y opción de la web siguen; la web se renombra sola)
+        for (const v of P.convertir) {
+          const T = talles.find(x => x.id === P.tUnico), C = colores.find(x => x.id === v.color_id);
+          const r = await sb.from('variantes').update({ talle_id: P.tUnico, sku: [producto.codigo, T && T.codigo, C && C.codigo].filter(Boolean).join('-') }).eq('id', v.id);
+          if (r.error) errores.push(mensajeError(r.error));
+        }
         if (nuevas.length) { const r = await sb.from('variantes').insert(nuevas); if (r.error) errores.push(mensajeError(r.error)); }
         if (P.prender.length) { const r = await sb.from('variantes').update({ activa: true }).in('id', P.prender.map(v => v.id)); if (r.error) errores.push(mensajeError(r.error)); }
         if (P.apagar.length) { const r = await sb.from('variantes').update({ activa: false }).in('id', P.apagar.map(v => v.id)); if (r.error) errores.push(mensajeError(r.error)); }
         if (errores.length) { toast(errores[0], 'error'); ev.target.disabled = false; await cargar(); return; }
-        if ((nuevas.length || P.prender.length) && !producto.tiene_variantes) await sb.from('productos').update({ tiene_variantes: true }).eq('id', id);
+        if ((nuevas.length || P.prender.length || P.convertir.length) && !producto.tiene_variantes) await sb.from('productos').update({ tiene_variantes: true }).eq('id', id);
         m.cerrar();
-        toast([nuevas.length + P.prender.length ? (nuevas.length + P.prender.length) + ' agregadas' : '', P.apagar.length ? P.apagar.length + ' sacadas' : ''].filter(Boolean).join(' · ') + (P.conStock.length ? ' · ' + P.conStock.length + ' con stock quedaron (primero sacales el stock)' : ''));
+        toast([P.convertir.length ? P.convertir.length + ' pasaron a ' + nomT(P.tUnico) : '', nuevas.length + P.prender.length ? (nuevas.length + P.prender.length) + ' agregadas' : '', P.apagar.length ? P.apagar.length + ' sacadas' : ''].filter(Boolean).join(' · ') + (P.conStock.length ? ' · ' + P.conStock.length + ' con stock quedaron (primero sacales el stock)' : ''));
         await cargar(); presetT = null; await preguntarWeb(); avisarRemito();
       };
     };

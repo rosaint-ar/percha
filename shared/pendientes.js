@@ -77,10 +77,15 @@
       sb.from('v_pendientes_definir').select('*').eq('empresa_id', e).order('fecha'),
       sb.from('v_stock_revisar').select('*').eq('empresa_id', e).is('resuelto', null).order('creado'),
       sb.from('recuentos').select('id,nombre,creado').eq('empresa_id', e).eq('estado', 'abierto').order('creado')]);
+    // 01/12: lo que no coincide entre Tienda Nube y Percha (solo administración; las informativas no cuentan)
+    const { data: web } = APP.esAdmin ? await sb.from('web_alertas').select('tipo,prioridad').eq('empresa_id', e).eq('estado', 'abierta').lte('prioridad', 2) : { data: [] };
+    const nWeb = (web || []).length, nWeb1 = (web || []).filter(w => w.prioridad === 1).length;
     const revV = new Map(); (rev || []).forEach(r => { if (!revV.has(r.variante_id)) revV.set(r.variante_id, r); });
     const cuerpo = p.querySelector('.pend-cuerpo');
-    if (!(def || []).length && !revV.size && !(rec || []).length) { cuerpo.innerHTML = '<div class="pend-vacio"><div class="ok">✓</div><b>Nada pendiente</b>Todo lo vendido está definido y el stock no tiene avisos.</div>'; return; }
+    if (!(def || []).length && !revV.size && !(rec || []).length && !nWeb) { cuerpo.innerHTML = '<div class="pend-vacio"><div class="ok">✓</div><b>Nada pendiente</b>Todo lo vendido está definido y el stock no tiene avisos.</div>'; return; }
     cuerpo.innerHTML = `
+      ${nWeb ? `<div class="pend-sec"><h3>La web: para revisar <span>${fmt.num(nWeb)}</span></h3><p class="ayuda">Cosas que no coinciden entre Tienda Nube y Percha${nWeb1 ? ` (${fmt.num(nWeb1)} importantes)` : ''}. Tienda Nube manda: lo que se corrige allá llega solo.</p>
+        <a class="pend-it rec" href="${raiz()}conexiones/alertas.html" style="text-decoration:none"><span class="ic">🌐</span><span><b>Ver lo que hay que revisar</b><small>Conexiones › Web para revisar</small></span></a></div>` : ''}
       ${(def || []).length ? `<div class="pend-sec"><h3>Prendas vendidas sin definir <span>${fmt.num(def.reduce((s, x) => s + +x.pendiente, 0))}</span></h3><p class="ayuda">Se vendieron sin elegir el modelo. Decí cuáles fueron para que el stock de cada modelo dé bien.</p>
         ${def.map((x, i) => `<button class="pend-it" data-def="${i}"><span class="ic">🏷️</span><span><b>${fmt.num(x.pendiente)} × ${esc(x.desde_nombre)}</b><small>Venta #${String(x.venta_numero).padStart(6, '0')} · ${fmt.fechaHora(x.fecha)}${x.es_generico ? '' : ' · dentro de ' + esc(x.linea_descripcion)}</small></span><span class="ir">Definir →</span></button>`).join('')}</div>` : ''}
       ${revV.size ? `<div class="pend-sec"><h3>Stock para revisar <span>${fmt.num(revV.size)}</span></h3><p class="ayuda">La caja vendió algo que el sistema decía que no había. Contá y corregí.</p>
@@ -155,7 +160,7 @@
   async function refrescar() {
     if (!window.APP || !APP.empresa || APP.rol === 'visor') return;
     const { data } = await sb.rpc('pendientes_resumen', { e: APP.empresa.id });
-    const n = (data && data.total) || 0, t = data ? [data.definir ? `${data.definir_unidades} prendas vendidas sin definir` : '', data.revisar ? `${data.revisar} con stock para revisar` : '', data.recuentos ? `${data.recuentos} recuentos abiertos` : ''].filter(Boolean).join(' · ') : '';
+    const n = (data && data.total) || 0, t = data ? [data.definir ? `${data.definir_unidades} prendas vendidas sin definir` : '', data.revisar ? `${data.revisar} con stock para revisar` : '', data.recuentos ? `${data.recuentos} recuentos abiertos` : '', data.web ? `${data.web} de la web para revisar` : ''].filter(Boolean).join(' · ') : '';
     document.querySelectorAll('[data-pendientes]').forEach(b => { b.hidden = !n; b.querySelector('b').textContent = n; b.title = t || 'Nada pendiente'; });
   }
   window.PENDIENTES = { abrir, definir, refrescar };
