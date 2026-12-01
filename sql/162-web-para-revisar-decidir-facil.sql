@@ -179,7 +179,7 @@ begin
   if l.estado = 'error' then return jsonb_build_object('estado', 'error', 'error', l.error); end if;
   r := maestro_paso_interno(l.id);
   if r->>'estado' = 'listo' and not coalesce((r->>'ya')::boolean, false) then
-    ap := tn_a_percha(true) - 'hechos' - 'alertas';
+    ap := tn_a_percha(true) - 'alertas';
     r := r || jsonb_build_object('aplicado', ap);
     insert into fn_corridas (funcion, conexion_id, inicio, ok, errores, resumen) values ('tn-a-percha', cx, l.inicio, true, 0, r || jsonb_build_object('a_pedido', true));
   elsif r->>'estado' = 'error' and not coalesce((r->>'ya')::boolean, false) then

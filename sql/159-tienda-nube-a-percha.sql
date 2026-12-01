@@ -365,7 +365,7 @@ begin
     end if;
     r := maestro_paso_interno(l.id);
     if r->>'estado' = 'listo' and not coalesce((r->>'ya')::boolean, false) then
-      r := r || jsonb_build_object('aplicado', tn_a_percha(true) - 'hechos' - 'alertas');
+      r := r || jsonb_build_object('aplicado', tn_a_percha(true) - 'alertas');
       insert into fn_corridas (funcion, conexion_id, inicio, ok, errores, resumen) values ('tn-a-percha', cx, l.inicio, true, 0, r);
     elsif r->>'estado' = 'error' and not coalesce((r->>'ya')::boolean, false) then
       insert into web_alertas (empresa_id, tipo, clave, prioridad, titulo, detalle) values (e, 'lectura_web', 'lectura', 1, 'No se pudo leer la web', coalesce(r->>'error', 'La lectura de Tienda Nube falló') || ': se reintenta sola.')
