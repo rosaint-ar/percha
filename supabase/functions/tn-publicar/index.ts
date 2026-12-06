@@ -88,7 +88,7 @@ Deno.serve(async (req) => {
   if (k) {
     const { data: wk } = await admin.from("app_config").select("valor").eq("clave", "tn_webhook_key").maybeSingle();
     if (!wk?.valor || k !== wk.valor) return json({ error: "Llave inválida" }, 401);
-    const { data: cxa } = await admin.from("conexiones").select("id").eq("canal", "tiendanube").eq("externo_id", String(body.store_id ?? "")).limit(1).maybeSingle();
+    const { data: cxa } = await admin.from("conexiones").select("id,empresa_id").eq("canal", "tiendanube").eq("externo_id", String(body.store_id ?? "")).limit(1).maybeSingle();
     if (!cxa) return json({ ok: true, ignorado: true });
     if (body.event === "app/uninstalled") {
       await admin.from("conexiones").update({ estado: "error", ultimo_error: "Se desinstaló la app en Tienda Nube: volvé a conectar para que siga sincronizando." }).eq("id", cxa.id);
@@ -96,6 +96,21 @@ Deno.serve(async (req) => {
     }
     await admin.rpc("canal_aviso_contar", { p_conexion: cxa.id });   // 21/11: para saber si los avisos llegan (Salud de la web)
     if (String(body.event || "").startsWith("product/") && body.id) await admin.from("canal_cambios_web").upsert({ conexion_id: cxa.id, producto_ext: String(body.id), evento: body.event, recibido: new Date().toISOString() });
+    // 06/12 (Diego: «la sincronización debería ser automática, no cada 10 minutos, porque eso puede ocasionar sobreventas»):
+    // un producto cambió en la web (stock corregido a mano, una venta, lo que sea) → su stock se revisa YA con la regla de los dos
+    // sentidos de tn-push (lee la web en vivo: si coincide no escribe nada; si cambió solo la web, Percha lo toma; si cambiaron las
+    // dos, avisa). Se encolan sus talle·color conectados y se llama a tn-push en el momento (si está ocupado, lo toma en el minuto).
+    if ((body.event === "product/updated" || body.event === "product/created") && body.id) {
+      const { data: its } = await admin.from("canal_items").select("variante_id").eq("conexion_id", cxa.id).eq("producto_ext", String(body.id)).not("variante_id", "is", null);
+      const vids = [...new Set((its || []).map((x: any) => x.variante_id))];
+      for (const v of vids) await admin.rpc("encolar_canal", { e: cxa.empresa_id, v });
+      if (vids.length) {
+        const { data: ckw } = await admin.from("app_config").select("valor").eq("clave", "cron_key").maybeSingle();
+        const ya = fetch(`${SB_URL}/functions/v1/tn-push`, { method: "POST", headers: { "Content-Type": "application/json", "x-cron-key": ckw?.valor || "" }, body: "{}" }).catch(() => null);
+        // @ts-ignore EdgeRuntime existe en Supabase: deja terminar la llamada después de responder
+        if (typeof EdgeRuntime !== "undefined" && EdgeRuntime.waitUntil) EdgeRuntime.waitUntil(ya); else await ya;
+      }
+    }
     return json({ ok: true });
   }
   const { data: ck } = await admin.from("app_config").select("valor").eq("clave", "cron_key").maybeSingle();
