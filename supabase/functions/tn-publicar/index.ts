@@ -129,6 +129,9 @@ Deno.serve(async (req) => {
     }
     if (!cx.empujar_stock && !simular) continue;   // la web todavía no la maneja Percha
     const cfg = configDe(cx);
+    // 06/12 (Diego: «se está metiendo en Tienda Nube y me toca cosas»): con «Tienda Nube manda» Percha NO escribe el catálogo
+    // en la web (nombres, talles, fotos, categorías, publicar u ocultar). Solo simular sigue permitido, para ver qué haría.
+    if ((cfg as any).tienda_nube_manda && !simular) { resumen.push({ conexion: cx.id, omitido: "Tienda Nube manda: Percha no escribe el catálogo en la web" }); continue; }
     const { tn } = clienteTN(cx.externo_id, sec.access_token);
     // 18/11 (Diego) · sacar de las descripciones el renglón viejo «+ Ver más …» (link a la web vieja).
     // body.limpiar_vermas = { solo?: "pijamas", pagina?: 1 }. Con simular solo cuenta. Corta a los ~100 s y devuelve

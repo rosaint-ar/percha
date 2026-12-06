@@ -8,7 +8,7 @@
 // 'revisar' lee los precios de la web en vivo y devuelve las diferencias sin escribir nada.
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2.45.4";
 const SB_URL = Deno.env.get("SUPABASE_URL")!, ANON = Deno.env.get("SUPABASE_ANON_KEY")!, SERVICE = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, CRON_KEY = Deno.env.get("CRON_KEY") || "";
-const UA = "Percha (rosaint.ar@gmail.com)";
+const UA = "Percha (integracion Tienda Nube)";
 const cors = { "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-cron-key", "Access-Control-Allow-Methods": "POST, OPTIONS" };
 const json = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...cors, "Content-Type": "application/json" } });
 const espera = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -87,14 +87,17 @@ Deno.serve(async (req) => {
   if (!["revisar", "aplicar"].includes(accion)) return json({ error: "Acción inválida" }, 400);
   const limite = Math.min(+body.limite || 120, 300);   // escrituras por llamada (Tienda Nube: ~2 por segundo)
 
-  let qc = admin.from("conexiones").select("id,empresa_id,externo_id,canal,incluir_ocultos,empujar_precios").eq("estado", "activa").eq("canal", "tiendanube");
+  let qc = admin.from("conexiones").select("id,empresa_id,externo_id,canal,incluir_ocultos,empujar_precios,config").eq("estado", "activa").eq("canal", "tiendanube");
   if (filtroEmpresa) qc = qc.eq("empresa_id", filtroEmpresa);
   if (esCron && !body.accion) qc = qc.eq("empujar_precios", true);
   const { data: conexiones } = await qc;
-  const pag = async (q: () => any) => { let todo: any[] = []; for (let d = 0; ; d += 1000) { const { data, error } = await q().range(d, d + 999); if (error) throw error; todo = todo.concat(data || []); if (!data || data.length < 1000) break; } return todo; };
+  const pag = async (q: () => any, orden = "id") => { let todo: any[] = []; for (let d = 0; ; d += 1000) { const { data, error } = await q().order(orden).range(d, d + 999); if (error) throw error; todo = todo.concat(data || []); if (!data || data.length < 1000) break; } return todo; };
   const resultados: any[] = [];
+  const inicio = new Date().toISOString();
 
   for (const cx of conexiones || []) {
+    // 06/12: con «Tienda Nube manda» los precios y ofertas se cargan en la web; Percha no los manda (revisar sí se puede)
+    if ((cx as any).config?.tienda_nube_manda && body.accion !== "revisar") { resultados.push({ conexion: cx.id, omitido: "Tienda Nube manda: Percha no manda precios a la web" }); continue; }
     const e = cx.empresa_id;
     const { data: lista } = await admin.from("listas_precios").select("*").eq("empresa_id", e).eq("canal", "tiendanube").eq("activa", true).maybeSingle();
     if (!lista) { resultados.push({ conexion: cx.id, error: "La conexión no tiene lista de precios" }); continue; }
@@ -107,7 +110,7 @@ Deno.serve(async (req) => {
     const [listas, excep, fijos, rebajas, rp] = await Promise.all([
       pag(() => admin.from("listas_precios").select("*").eq("empresa_id", e).eq("activa", true).order("orden")),
       pag(() => admin.from("lista_excepciones").select("lista_id,categoria_id,producto_id,porcentaje").eq("empresa_id", e)),
-      pag(() => admin.from("precios").select("lista_id,producto_id,variante_id,precio").eq("empresa_id", e)),
+      pag(() => admin.from("precios").select("lista_id,producto_id,variante_id,precio").eq("empresa_id", e).order("lista_id").order("producto_id"), "variante_id"),
       pag(() => admin.from("promociones").select("*").eq("empresa_id", e).eq("activa", true).eq("tipo", "rebaja")),
       pag(() => admin.from("rebaja_precios").select("promocion_id,producto_id,variante_id,precio").eq("empresa_id", e))]);
     const ctx = armar({ listas, excep, fijos, rebajas, rp });
@@ -147,7 +150,9 @@ Deno.serve(async (req) => {
       if (!(+v.precio > 0)) { sinTocar.push({ producto: v.producto_nombre, por: "sin precio en Percha" }); continue; }
       const nomV = [v.talle_nombre, v.color_nombre].filter(Boolean).join(" · ");
       if (new Set(its.map((i: any) => i.w.precio)).size > 1 || new Set(its.map((i: any) => i.w.promo ?? 0)).size > 1) { sinTocar.push({ producto: v.producto_nombre, variante: nomV, por: "varias publicaciones con distinto precio u oferta" }); continue; }
-      if (its.some((i: any) => i.w.promo != null && i.w.promo >= i.w.precio)) { sinTocar.push({ producto: v.producto_nombre, variante: nomV, por: "en la web la oferta es igual o mayor al precio: se deja como está" }); continue; }
+      // 21/11 (Diego, «arreglá todo»): una «oferta» igual o más cara que el precio, cargada a mano en la web, ya no se saltea:
+      // queda el precio de lista de Percha (y su rebaja, si hay). Antes se dejaba como estaba (MAXIBUZO «ALASKA» a 55.000 con
+      // precio 51.390: la clienta pagaba más caro).
       const op = { canal: "tiendanube", categoria_id: p.categoria_id, tipo: p.tipo };
       const normal = calcular(v, lista, ctx, { ...op, sinRebajas: true }).precio;
       const conReb = calcular(v, lista, ctx, op);
@@ -163,7 +168,11 @@ Deno.serve(async (req) => {
 
     // aplicar: de a una variante, frenando si Tienda Nube pide esperar
     let hechos = 0, errores = 0; const errs: string[] = [];
-    for (const c of cambios.slice(0, limite)) {
+    // El corte nunca parte una prenda: si una variante de Percha tiene varias publicaciones (talle × color en la web)
+    // y quedan con precios distintos, la próxima pasada la saltea por «varias publicaciones con distinto precio».
+    let corte = Math.min(limite, cambios.length);
+    while (corte > 0 && corte < cambios.length && cambios[corte].variante_id === cambios[corte - 1].variante_id) corte++;
+    for (const c of cambios.slice(0, corte)) {
       // Sin oferta va "" y no null: Tienda Nube ignora null y deja la oferta vieja (probado 02/11/2026; el Capibara Kids quedó así 432 veces).
       const r = await fetch(`${base}/products/${c.producto_ext}/variants/${c.variante_ext}`, { method: "PUT", headers, body: JSON.stringify({ price: c.precio, promotional_price: c.promo ?? "" }) });
       if (r.status === 429) { await espera(2000); break; }
@@ -174,7 +183,9 @@ Deno.serve(async (req) => {
       await espera(350);
     }
     await admin.from("conexiones").update({ ultimo_envio_precios: new Date().toISOString() }).eq("id", cx.id);
-    resultados.push({ conexion: cx.id, hechos, errores, errs, faltan: Math.max(0, cambios.length - hechos - errores) });
+    resultados.push({ conexion: cx.id, hechos, errores, errs, faltan: Math.max(0, cambios.length - hechos - errores), salteadas: sinTocar.length });
   }
+  // 21/11: cada corrida automática queda anotada, también las que no pudieron leer la web (Salud de la web)
+  if (accion === "aplicar") for (const r of resultados) await admin.from("fn_corridas").insert({ funcion: "tn-precios", conexion_id: r.conexion, inicio, ok: !r.error && !r.errores, errores: (r.error ? 1 : 0) + (+r.errores || 0), resumen: r.error ? { error: r.error } : { hechos: r.hechos, errores: r.errores, errs: r.errs, faltan: r.faltan, salteadas: r.salteadas } });
   return json({ ok: true, resultados });
 });
