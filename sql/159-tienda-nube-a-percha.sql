@@ -265,7 +265,7 @@ begin
   for r in select ci.id, ci.variante_ext, ci.nombre, ci.valores, ci.variante_id, ci.stock web_st, (select coalesce(sum(cantidad), 0) from stock where variante_id = ci.variante_id) percha_st
            from canal_items ci where ci.conexion_id = cx and ci.stock_a_decidir loop
     alertas := alertas || jsonb_build_object('tipo', 'stock_a_decidir', 'clave', r.variante_ext, 'prioridad', 1, 'variante_id', r.variante_id, 'opcion_ext', r.variante_ext, 'datos', jsonb_build_object('web', r.web_st, 'percha', r.percha_st),
-      'titulo', r.nombre || ' · ' || coalesce(r.valores, ''), 'detalle', 'Al conectarla, la web y Percha tenían distinto stock: el stock de esta opción no se manda hasta que elijas cuál vale.');
+      'titulo', r.nombre || ' · ' || coalesce(r.valores, ''), 'detalle', 'La web dice ' || coalesce(r.web_st::text, '—') || ' y Percha ' || r.percha_st || ': cambió en los dos lados (o al conectarla ya eran distintos). No se pisa ninguno hasta que elijas cuál vale.');
   end loop;
   -- pedidos de la web que no descontaron stock
   for r in select numero_ext, problema, fecha from canal_pedidos where conexion_id = cx and problema is not null loop

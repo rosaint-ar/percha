@@ -83,8 +83,8 @@ Deno.serve(async (req) => {
     const base = `https://api.tiendanube.com/2025-03/${cx.externo_id}`;
     let reconciliar: any = null;
 
-    // ---- una vez por hora: qué está visible en la web y con cuánto stock (en Tienda Nube también lo cambian a mano) ----
-    if (!simular && (body.refrescar || !cx.ultimo_refresco_web || Date.now() - new Date(cx.ultimo_refresco_web).getTime() > 60 * 60 * 1000)) {
+    // ---- cada 10 minutos (06/12; antes cada hora): qué está visible en la web y con cuánto stock (en Tienda Nube también lo cambian a mano) ----
+    if (!simular && (body.refrescar || !cx.ultimo_refresco_web || Date.now() - new Date(cx.ultimo_refresco_web).getTime() > 10 * 60 * 1000)) {
       const web = new Map<string, { pub: boolean; stock: number | null }>(); let completo = true;
       for (let page = 1; page <= 50; page++) {
         const r = await fetch(`${base}/products?per_page=200&page=${page}&fields=id,published,variants`, { headers });
@@ -146,6 +146,9 @@ Deno.serve(async (req) => {
 
     // ---- unidades que la web ya descontó y Percha todavía no (pedidos que no están en Percha) ----
     const reservado = new Map<string, number>();   // variante del canal → unidades
+    // 06/12: opciones que aparecen en un pedido reciente de la web (pagado, sin pagar o cancelado). Su stock en la web puede
+    // haber cambiado por ese pedido y no a mano: nunca se toman solas de la web (si no coinciden, se pregunta)
+    const enPedidoReciente = new Set<string>();
     const pedidosVistos = new Set<string>(); const pedidosReservando: string[] = [];
     const reservar = (pedido: string, numero: string, productos: any[]) => {
       if (pedidosVistos.has(pedido)) return; pedidosVistos.add(pedido);
@@ -167,6 +170,7 @@ Deno.serve(async (req) => {
         const lote = await r.json(); if (!Array.isArray(lote) || !lote.length) break;
         for (const o of lote) {
           const ya = enPercha.get(String(o.id));
+          for (const pr of o.products || []) enPedidoReciente.add(String(pr.variant_id));
           if (cancelado(o)) { pedidosVistos.add(String(o.id)); continue; }
           if (ya?.venta_id) { pedidosVistos.add(String(o.id)); continue; }
           reservar(String(o.id), String(o.number), o.products);
@@ -183,7 +187,7 @@ Deno.serve(async (req) => {
     }
 
     const items: any[] = [];   // de a tandas: una lista larga de ids no entra en la dirección de la consulta
-    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,talle_canal,color_canal,publicado,stock_a_decidir,de_percha,oculta_por_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
+    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,stock_acordado,talle_canal,color_canal,publicado,stock_a_decidir,de_percha,oculta_por_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
     const stocks: any[] = [];
     for (let i = 0; i < variantes.length; i += 300) { const { data } = await admin.from("v_variantes").select("id,producto_id,producto_tipo,sku,stock,fallas,producto_nombre,talle_nombre,color_nombre,activa").in("id", variantes.slice(i, i + 300)); stocks.push(...(data || [])); }
     const infoVar = new Map(stocks.map((s: any) => [s.id, s]));
@@ -255,6 +259,7 @@ Deno.serve(async (req) => {
     if (compsIds.length) { const { data } = await admin.from("productos").select("id").eq("es_generico", true).in("id", compsIds); for (const p of data || []) compGen.add(p.id); }
     for (const [kit, cs] of comps) if (cs.some((c: any) => compGen.has(c.comp_producto_id))) genericos.add(kit);
 
+    const vivoWeb = new Map<string, Map<string, number | null>>();   // publicación → stock de cada opción leído en esta vuelta
     let ok = 0, err = 0, frenado = false; const detalle: string[] = []; const diferencias: any[] = []; const sinTocar: any[] = [];
     const porVariante = new Map<string, any[]>();
     for (const d of items) { if (!porVariante.has(d.variante_id)) porVariante.set(d.variante_id, []); porVariante.get(d.variante_id)!.push(d); }
@@ -328,6 +333,60 @@ Deno.serve(async (req) => {
         if (dif > 0) { const i = act.indexOf(Math.max(...act)); act[i] += dif; }                                   // sobra: va a donde la web tiene más
         act.forEach((x: number, i: number) => valores.set(i, x));
       } else destinos.forEach((d: any, i: number) => valores.set(i, Math.max(0, stockPara(d) - (reservado.get(String(d.variante_ext)) || 0))));
+      // ---- 06/12 · STOCK EN LOS DOS SENTIDOS (Diego: «debería sincronizar el stock de ambos lados, siempre se corrige, de un lado
+      // o de otro»). stock_acordado = el último número en el que la web y Percha coincidieron. Con lo que tiene la web AHORA:
+      //   · web = Percha → nada que hacer (se anota el acuerdo)
+      //   · cambió solo Percha (la web sigue en lo acordado) → se manda a la web (como siempre)
+      //   · cambió solo la web (Percha sigue en lo acordado) → lo corrigieron en Tienda Nube: Percha lo toma (ajuste anotado)
+      //   · cambiaron las dos → no se pisa nada: aviso «stock distinto» para elegir
+      //   · la opción está en un pedido reciente de la web y no coincide → se espera (el pedido todavía se está cargando o cancelando)
+      // Los packs no tienen stock propio (se calculan con sus prendas): ahí manda Percha.
+      if (!simular && !esKit) {
+        const vivos2 = new Map<string, number | null>();
+        let leido = true;
+        for (const pe of [...new Set(destinos.map((d: any) => String(d.producto_ext)))]) {
+          if (vivoWeb.has(pe)) { for (const [k, x] of vivoWeb.get(pe)!) vivos2.set(k, x); continue; }
+          const r = await fetch(`${base}/products/${pe}?fields=id,variants`, { headers });
+          if (r.status === 429) { frenado = true; leido = false; break; }
+          if (!r.ok) { leido = false; break; }
+          const p = await r.json(); const m = new Map<string, number | null>((p.variants || []).map((x: any) => [String(x.id), x.stock_management === false || x.stock == null ? null : +x.stock]));
+          vivoWeb.set(pe, m); for (const [k, x] of m) vivos2.set(k, x);
+        }
+        if (frenado) break;
+        const ahora = destinos.map((d: any) => vivos2.get(String(d.variante_ext)));
+        if (leido && ahora.every((x: any) => typeof x === "number")) {
+          const webTot = ahora.reduce((a: number, x: any) => a + x, 0);
+          const perTot = destinos.reduce((a: number, _d: any, i: number) => a + (valores.get(i) || 0), 0);
+          const acordTot = destinos.every((d: any) => d.stock_acordado != null) ? destinos.reduce((a: number, d: any) => a + +d.stock_acordado, 0) : null;
+          const anotar = async (vals: number[]) => { for (let i = 0; i < destinos.length; i++) await admin.from("canal_items").update({ stock: vals[i], stock_acordado: vals[i], actualizado: new Date().toISOString() }).eq("id", destinos[i].id); };
+          const etiqueta = `${v.producto_nombre} ${[v.talle_nombre, v.color_nombre].filter(Boolean).join(" ")}`;
+          if (webTot === perTot) { await anotar(ahora as number[]); ok++; await cerrar(vid, { error: null, stock_anterior: webTot, stock_enviado: webTot }); continue; }
+          const cambioWeb = acordTot !== null && webTot !== acordTot, cambioPercha = acordTot === null || perTot !== acordTot;
+          const tocadoPorPedido = destinos.some((d: any) => enPedidoReciente.has(String(d.variante_ext)));
+          // un pedido de la web en camino (se está cargando o cancelando): se espera; el control de cada 10 minutos lo vuelve a mirar
+          if (cambioWeb && tocadoPorPedido) { await cerrar(vid, { error: "esperando un pedido de la web" }); continue; }
+          if (cambioWeb && !cambioPercha) {
+            // lo corrigieron en Tienda Nube: Percha toma el número de la web
+            const { data: dep } = await admin.from("depositos").select("id").eq("empresa_id", cx.empresa_id).eq("principal", true).limit(1).maybeSingle();
+            const { error: eM } = await admin.from("stock_movimientos").insert({ empresa_id: cx.empresa_id, variante_id: vid, deposito_id: dep?.id ?? null, cantidad: webTot - perTot, tipo: "ajuste", motivo: "Recuento", nota: `Corregido en Tienda Nube: la web pasó de ${acordTot} a ${webTot}` });
+            if (eM) { err++; await fallar(vid, "no se pudo tomar el stock de la web: " + eM.message); continue; }
+            await anotar(ahora as number[]);
+            detalle.push(`web → Percha · ${etiqueta}: ${acordTot} → ${webTot} (corregido en Tienda Nube)`);
+            ok++; await cerrar(vid, { error: "tomado de la web", stock_anterior: acordTot, stock_enviado: webTot }); continue;
+          }
+          if (cambioWeb) {
+            // cambiaron las dos: no se adivina, se pregunta
+            for (const d of destinos) await admin.from("canal_items").update({ stock_a_decidir: true, stock: vivos2.get(String(d.variante_ext)), actualizado: new Date().toISOString() }).eq("id", d.id);
+            await admin.from("web_alertas").upsert({ empresa_id: cx.empresa_id, tipo: "stock_a_decidir", clave: String(destinos[0].variante_ext), prioridad: 1, variante_id: vid, opcion_ext: String(destinos[0].variante_ext),
+              titulo: etiqueta, detalle: `El stock cambió en los dos lados: la web dice ${webTot} y Percha ${perTot} (antes coincidían en ${acordTot}). No se pisa ninguno hasta que elijas cuál vale.`,
+              datos: { web: webTot, percha: perTot, acordado: acordTot }, estado: "abierta", vista: new Date().toISOString() }, { onConflict: "empresa_id,tipo,clave" });
+            detalle.push(`a decidir · ${etiqueta}: web ${webTot}, Percha ${perTot} (antes ${acordTot})`);
+            await cerrar(vid, { error: `a decidir: web ${webTot}, Percha ${perTot}` }); continue;
+          }
+          // cambió solo Percha: se manda, comparando con lo que la web tiene ahora
+          destinos = destinos.map((d: any, i: number) => ({ ...d, stock: ahora[i] }));
+        }
+      }
       let fallo: string | null = null; const anterior = +destinos[0].stock;
       let enviado = 0;
       for (let k = 0; k < destinos.length; k++) {
@@ -339,11 +398,11 @@ Deno.serve(async (req) => {
           if (web === undefined || web !== valor) diferencias.push({ producto: v.producto_nombre, talle: d.talle_canal || v.talle_nombre, color: d.color_canal || v.color_nombre, web: web === undefined ? "no está en la web" : web, percha: stockPara(d), reservado: res, mandaria: valor, bolsa });
           continue;
         }
-        if (+d.stock === valor) continue;
+        if (+d.stock === valor) { if (+d.stock_acordado !== valor) await admin.from("canal_items").update({ stock_acordado: valor }).eq("id", d.id); continue; }
         const f = await ponerVariante(d, { stock: valor });
         if (f === "429") break; if (f === "404") continue;
         if (f) { fallo = f; break; }
-        await admin.from("canal_items").update({ stock: valor, actualizado: new Date().toISOString() }).eq("id", d.id);
+        await admin.from("canal_items").update({ stock: valor, stock_acordado: valor, actualizado: new Date().toISOString() }).eq("id", d.id);
         detalle.push(`${d.producto_ext}/${d.variante_ext} ${d.talle_canal || ""} ${d.color_canal || ""}: ${d.stock} → ${valor}${res ? ` (−${res} de pedidos sin cargar)` : ""}`);
       }
       if (simular) continue;
