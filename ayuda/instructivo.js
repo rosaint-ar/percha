@@ -5,7 +5,7 @@
    Tipos de bloque: texto · pasos · ojo (cuidado) · tip · ejemplo (titulo + filas [a, b]) · tabla (filas [a, b]) · decir (qué decirle a la clienta).
    nuevo: 'AAAA-MM-DD' → sale en "Novedades" durante 3 semanas. */
 window.INSTRUCTIVO = {
-  actualizado: '2026-10-31',
+  actualizado: '2026-12-15',
   grupos: [
     { id: 'dia', titulo: 'Empezar el día', icono: '☀️' },
     { id: 'vender', titulo: 'Vender', icono: '🛍️' },
@@ -62,6 +62,12 @@ window.INSTRUCTIVO = {
       { tipo: 'pasos', items: ['Escribí el nombre en el buscador del Punto de venta.', 'Cada tarjeta muestra **cuántas hay**. Al tocarla, ves cuántas hay **de cada talle y color**.'] },
       { tipo: 'tip', texto: 'Si una tarjeta dice "desde $…", es porque los colores tienen precios distintos: al elegir el color ves el precio de ese.' },
       { tipo: 'texto', texto: 'El stock es **uno solo para el local y la web**: lo que se vende en un lado se descuenta del otro.' }
+    ] },
+    { id: 'sku', grupo: 'vender', p: 'catalogo_ver', titulo: 'El SKU de cada talle y color', nuevo: '2026-12-15', resumen: 'Cada talle y color tiene su código propio (SKU). Se ve en la ficha, debajo del stock, y es el mismo que en Tienda Nube.', bloques: [
+      { tipo: 'texto', texto: 'El **SKU** es el código de **un talle y color** de una prenda. Se arma así: **código del modelo - talle - color**. Ejemplo: **100147-XXX-LIM** = LESS FRU FRU «COLORS», talle XXXL, color Lima.' },
+      { tipo: 'pasos', items: ['Abrí la prenda en el **Catálogo**.', 'En la grilla de **talles y colores**, debajo de cada número de stock está su **SKU**, en letra chica.'] },
+      { tipo: 'tip', texto: 'Es **el mismo SKU que tiene esa opción en Tienda Nube**: sirve para encontrar la misma prenda en los dos lados. En la web, el código del modelo (sin talle ni color) queda como **MPN**.' },
+      { tipo: 'tip', texto: 'El **código de barras** de la etiqueta no cambia. Si una etiqueta vieja no se lee, buscá la prenda por su nombre.' }
     ] },
     { id: 'precios', grupo: 'vender', p: 'vender', titulo: 'Los precios cambian según cómo paga', resumen: 'El sistema pone solo el precio según el medio de pago.', bloques: [
       { tipo: 'texto', texto: 'Cada prenda tiene su precio de **Lista**. Según cómo paga la clienta, el precio baja solo:' },
@@ -306,9 +312,10 @@ window.INSTRUCTIVO = {
     ] },
 
     // ======================= CONSULTAS =======================
-    { id: 'cambiar-precio', grupo: 'consultas', p: 'catalogo_editar', titulo: 'Cambiar el precio de una prenda', nuevo: '2026-10-31', resumen: 'En la ficha del producto: {{Cambiar precio}} en la fila de Lista; las demás listas bajan solas.', bloques: [
+    { id: 'cambiar-precio', grupo: 'consultas', p: 'catalogo_editar', titulo: 'Cambiar el precio de una prenda', nuevo: '2026-12-15', resumen: 'Si la prenda está en la web, el precio se cambia en Tienda Nube y llega solo. Si es solo del local, en su ficha: {{Cambiar precio}}.', bloques: [
+      { tipo: 'texto', texto: '**Prenda que está en la web** (en la ficha dice 🔒 «Esta prenda está en Tienda Nube»): el precio se cambia **en Tienda Nube**. En unos 30 minutos llega solo a Percha y la caja ya cobra el precio nuevo. En la ficha, al lado del precio de Lista, dice «Se cambia en Tienda Nube».' },
       { tipo: 'pasos', items: [
-        '**Catálogo** › abrí la prenda.',
+        '**Prenda solo del local**: **Catálogo** › abrí la prenda.',
         'En **Precios por lista**, fila **Lista**: {{Cambiar precio}}.',
         'Escribí el precio nuevo (podés poner **18.750** o **18750**): abajo ves al instante cómo quedan las demás listas (Contado, Débito…).',
         '{{Guardar}}. Las demás listas se calculan solas, en escalera.'] },
@@ -334,28 +341,26 @@ window.INSTRUCTIVO = {
     ] },
 
     // ======================= COMPRAS =======================
-    { id: 'compras-ingresar', grupo: 'compras', p: 'compras', titulo: 'Ingresar mercadería (llegó un remito)', nuevo: '2026-11-03', resumen: 'Se carga como viene el remito y entra sola al stock del local y de la web.', bloques: [
+    { id: 'compras-ingresar', grupo: 'compras', p: 'compras', titulo: 'Ingresar mercadería (llegó un remito)', nuevo: '2026-12-15', resumen: 'Se carga como viene el remito y entra sola al stock del local y de la web.', bloques: [
       { tipo: 'pasos', items: ['Menú **Compras e ingresos** › {{📦 Ingresar mercadería}} (también está en el **Catálogo**).', 'Elegí el **proveedor** y poné el **número de remito**, la **fecha** y el **descuento %** si tiene.', 'Copiá el remito **renglón por renglón**: cómo lo llama el proveedor (ej. **MIA ROSA**), qué prenda es en Augusta y el color.', 'Poné cuántas llegaron de **cada talle** y el **costo** de cada una (el del remito, sin el descuento).', 'Mirá abajo: las **prendas** y el **total** tienen que dar igual que el remito.', 'Tocá {{📦 Ingresar al stock}} › {{Sí, ingresar al stock}}. Al final te ofrece {{🏷️ Imprimir etiquetas}}.'] },
       { tipo: 'ejemplo', titulo: 'Un renglón del remito de Concepto', filas: [['En el remito', 'MIA · ROSA · S 3 · M 2 · XL 3 · $22.000'], ['Cómo dice el remito', '**MIA ROSA**'], ['Prenda de Augusta', '**PIJAMA «CIELO»**, color **Rosa**'], ['Cantidad por talle', 'S **3** · M **2** · XL **3**'], ['Costo c/u', '**22.000**']] },
       { tipo: 'texto', texto: 'Al ingresar: el **stock** sube, la **web** se actualiza sola en un minuto, el **costo** de la prenda queda con el descuento del remito y se suma a la **cuenta del proveedor**.' },
       { tipo: 'texto', texto: '**Envío / flete:** si traer la mercadería costó algo, ponelo en {{Envío / flete $}}. Percha lo **reparte entre las prendas** según lo que cuesta cada una y les sube el costo (es el costo real, el que usan los **márgenes**). Ese envío queda **aparte**: en la ficha de la prenda dice «Incluye $X de envío», y cuando vuelvas a comprarla Percha te propone el **precio del proveedor, sin el envío**. Si el envío lo cobra el mismo proveedor, tildá {{Lo cobra el proveedor}} y se suma a su cuenta.' },
       { tipo: 'tip', texto: 'Los renglones quedan **en el orden en que los cargaste**, como en el papel: al guardar, al abrirlo de nuevo y al corregirlo. Y {{+ Prenda nueva}} entra en el renglón donde estabas.' },
-      { tipo: 'ojo', texto: '**No cargues el stock a mano en Tienda Nube.** Percha manda el stock a la web: lo que se carga solo allá se borra con la próxima venta. Todo lo que entra, entra por acá.' },
-      { tipo: 'tip', texto: 'Si llega un **color o estampa que la prenda no tiene**, elegí {{+ Color nuevo…}} en el color (también en la ventana **¿Qué modelos son?**: {{+ Color o estampa nuevo…}}): se crea ahí mismo con todos sus talles. Si es una **prenda nueva**, tocá {{+ Prenda nueva en el catálogo}}, creala y al volver ya aparece.' }
+      { tipo: 'ojo', texto: '**La mercadería nueva entra siempre por remito, acá.** No cargues ese stock en Tienda Nube: Percha lo manda solo a la web, y si se carga en los dos lados queda **el doble**. Vale también para una prenda recién creada en Tienda Nube: se crea allá con stock **0** y las unidades entran con el remito.' },
+      { tipo: 'tip', texto: '**Prenda o color nuevo que va a la web:** primero se crea en **Tienda Nube** (ver «Prenda nueva para la web») y en unos minutos aparece sola en Percha; después cargás el remito. **Solo para el local:** elegí {{+ Color nuevo…}} en el color, o {{+ Prenda nueva en el catálogo}}, y al volver ya aparece.' }
     ] },
-    { id: 'prenda-nueva', grupo: 'compras', p: 'catalogo_editar', titulo: 'Cargar una prenda nueva (por ejemplo, bombachas que entraron)', nuevo: '2026-11-11', resumen: 'Elegís la familia y el código, el precio y los talles se completan solos. Queda para vender, en la web (oculta) y dentro de «BOMBIS VARIAS».', bloques: [
+    { id: 'prenda-nueva', grupo: 'compras', p: 'catalogo_editar', titulo: 'Cargar una prenda solo para el local', nuevo: '2026-12-15', resumen: 'Lo que va a la web se crea en Tienda Nube. Lo que es solo del local (por ejemplo, FALLADAS) se crea en Percha: elegís la familia y el código y el precio salen solos.', bloques: [
+      { tipo: 'ojo', texto: 'Si la prenda **va a la web**, no la crees acá: creala en **Tienda Nube** y llega sola a Percha (ver «Prenda nueva para la web»). Si la creás en los dos lados, queda repetida.' },
       { tipo: 'pasos', items: [
         'Desde el remito tocá {{+ Prenda nueva}} (o en **Catálogo** › {{+ Nuevo producto}}). Se abre en otra pestaña.',
         'Elegí la **Familia** (por ejemplo BOMBACHAS): el **código** sale solo (el que sigue en la familia) y el **precio** también (el que más se usa en esa familia).',
-        'Si es parecida a otra (misma tela o estilo), escribí parte del nombre o el código en **Parecida a** y elegila de la lista (con las flechas y Enter, o tocándola): copia familia, precio, costo, proveedor y talles, y pone el **código que sigue** en esa familia.',
+        'Si es parecida a otra (misma tela o estilo), escribí parte del nombre o el código en **Parecida a** y elegila de la lista: copia familia, precio, costo, proveedor y talles, y pone el **código que sigue** en esa familia.',
         'Poné el **nombre** como el resto (ej. LESS «NOMBRE» ALGODÓN) y tocá {{Crear producto}}.',
-        'Se abre sola la ventana de **talles y colores**: los talles ya vienen marcados; elegí los colores y tocá {{Guardar}}. Si un color o estampa **no está en la lista**, escribilo en el buscador y tocá {{+ Crear como color o estampa nuevo}}: queda creado y elegido.',
+        'Se abre sola la ventana de **talles y colores**: los talles ya vienen marcados; elegí los colores y tocá {{Guardar}}. Si un color o estampa **no está en la lista**, escribilo en el buscador y tocá {{+ Crear como color o estampa nuevo}}.',
         'Si venías del remito, la prenda ya aparece en el renglón: cargá las cantidades por talle y listo.'] },
-      { tipo: 'tip', texto: 'Al crearla ya se puede vender suelta o con **BOMBIS «VARIAS»** (el código general: al cobrar se elige el modelo), y se sube sola a la web **oculta** para ponerle fotos.' },
-      { tipo: 'tip', texto: 'No hace falta inventar el código: Percha saltea los que ya existen o que usa alguna publicación vieja de la web.' },
-      { tipo: 'tip', texto: '**Para sumar o sacar talles y colores** de una prenda que ya existe: en su ficha tocá {{Talles y colores}}. **Marcado = la prenda lo tiene**: tildá lo que falta y destildá lo que no va, y tocá {{Guardar}}. Lo destildado deja de ofrecerse en la caja y en la web (no se borra el historial). Si un talle o color tiene stock, no se saca: primero corregí el stock.' },
-      { tipo: 'tip', texto: '**Una prenda cargada «sin talle»** (faltaban datos): sumale el talle que corresponde en {{Talles y colores}} y pasale el stock (en la ficha, tocá el número: el «sin talle» baja y el talle nuevo sube). **Cuando el «sin talle» queda en 0 se va solo**, y si estaba en la web, la web pasa a mirar el talle nuevo (no se borra nada de la web). Si alguno en 0 queda igual (por ejemplo, la prenda tiene ese color en varios talles), tocalo y usá {{Quitar este talle·color}}: te dice antes qué pasa con la web.' },
-      { tipo: 'tip', texto: '**Talles de bombachas en rango** (S al L, XL al 2XL…): en la ventana de talles tocá la escala **Bombachas**. Los talles grandes se escriben **2XL, 3XL, 4XL** (no XXL). Si en la web dicen XXL, Percha igual los reconoce como el mismo talle. Para sumar un talle a una escala: Configuración › Talles, colores y familias, tocás el talle y elegís la escala.' }
+      { tipo: 'tip', texto: '**Para sumar o sacar talles y colores** de una prenda del local: en su ficha tocá {{Talles y colores}}. **Marcado = la prenda lo tiene.** Lo destildado deja de ofrecerse en la caja (no se borra el historial). Si un talle o color tiene stock, no se saca: primero corregí el stock. En una prenda de la web ese botón no aparece: los talles y colores se agregan en Tienda Nube.' },
+      { tipo: 'tip', texto: '**Talles de bombachas en rango** (S al L, XL al 2XL…): en la ventana de talles tocá la escala **Bombachas**. Los talles grandes se escriben **2XL, 3XL, 4XL** (no XXL). Si en la web dicen XXL, Percha igual los reconoce como el mismo talle.' }
     ] },
     { id: 'compras-corregir', grupo: 'compras', p: 'compras', titulo: 'Me equivoqué al cargar un remito', nuevo: '2026-11-11', resumen: 'Se corrige el remito y Percha ajusta solo el stock, el costo y la cuenta del proveedor.', bloques: [
       { tipo: 'pasos', items: [
@@ -374,7 +379,7 @@ window.INSTRUCTIVO = {
         '**En la caja**: se cobra con el código general y, antes de cerrar la venta, Percha pregunta qué modelo se llevó.'] },
       { tipo: 'tip', texto: 'Las prendas **nuevas** de la familia entran solas en la lista: no hay que tocar nada. **Para cargar una bombacha nueva NO se crea un código general**: se crea la prenda (Catálogo › {{+ Nuevo producto}} o desde el remito) y aparece sola en BOMBIS «VARIAS».' },
       { tipo: 'tip', texto: 'Si se creó uno **por error**: si en realidad es una prenda, tocá {{No es código general}} (pasa a ser un modelo más); si no sirve, {{Eliminar}}. Para otro grupo grande (ej. pantuflas): {{+ Otro código general}}. Para cambiar la familia o las palabras: {{Cambiar la regla}}.' },
-      { tipo: 'tip', texto: '**En la web cada prenda lleva su propio código, el de Percha** (no el general): Percha manda. Cada 10 minutos revisa los códigos de Tienda Nube y corrige solo los que no coinciden. Si cambiás un código en Percha, en la web se cambia solo; si lo cambian a mano en Tienda Nube, Percha lo vuelve a poner. Las ventas de la web siempre descuentan del modelo.' }
+      { tipo: 'tip', texto: '**En la web cada talle y color lleva su propio SKU** (el de Percha), nunca el código general. Las ventas de la web siempre descuentan del modelo, talle y color exactos (ver «El SKU de cada talle y color»).' }
     ] },
     { id: 'compras-nombres', grupo: 'compras', p: 'compras', titulo: 'El proveedor le dice de otra forma', nuevo: '2026-11-03', resumen: 'La primera vez elegís qué prenda es; después Percha la reconoce sola.', bloques: [
       { tipo: 'texto', texto: 'Cada proveedor tiene sus nombres (para Concepto, **MIA** es el pijama **CIELO** y **MORA** es el **MAGNOLIA**). La primera vez escribís cómo dice el remito y elegís la prenda de Augusta. **Percha lo aprende para ese proveedor.**' },
@@ -387,13 +392,12 @@ window.INSTRUCTIVO = {
       { tipo: 'tip', texto: 'Si lo que falta **ya no va a llegar**, abrí la compra y tocá {{El resto no va a llegar}}: queda cerrada con lo que llegó y el total pasa a ser el de lo recibido.' },
     ] },
 
-    { id: 'precio-oferta', grupo: 'compras', p: 'catalogo_editar', titulo: 'Precio de lista y oferta', nuevo: '2026-11-03', resumen: 'Una prenda en oferta: el de lista tachado, en el local, en la web o en los dos.', bloques: [
-      { tipo: 'pasos', items: ['Abrí la prenda en el **Catálogo**.', 'En **Precios por lista**, el de **Lista** es el precio regular (ej. **$75.000**).', 'Tocá {{▼ Poner oferta}} y escribí a cuánto se vende (ej. **59.990**).', 'Elegí **dónde vale**: {{En los dos}}, {{Solo en el local}} o {{Solo en la web}}, y tocá {{Guardar}}.'] },
-      { tipo: 'tabla', filas: [['En los dos', 'en la caja y en la web se ve el de Lista tachado'], ['Solo en el local', 'en la caja (local, WhatsApp y otras ventas de Percha); la web sigue al de Lista'], ['Solo en la web', 'en Tienda Nube; la caja sigue al de Lista']] },
-      { tipo: 'texto', texto: '**Contado** y **Débito** parten del precio de oferta. La web se actualiza sola en unos minutos.' },
-      { tipo: 'texto', texto: '**Mayorista** va siempre sobre el precio de **Lista regular** (el tachado): no toma ofertas ni promociones (packs, N×M, % off).' },
-      { tipo: 'tip', texto: 'Para cambiarla o sacarla: {{Cambiar oferta}} › nuevo precio o dónde vale, o {{Quitar oferta}} (vuelve al de Lista).' },
-      { tipo: 'ojo', texto: 'No uses **Precio especial** para una oferta: ese cambia el precio de **una sola lista** y no se ve tachado. Y no cambies precios en Tienda Nube: todo se hace en Percha.' }
+    { id: 'precio-oferta', grupo: 'compras', p: 'catalogo_editar', titulo: 'Precio de lista y oferta', nuevo: '2026-12-15', resumen: 'La oferta de una prenda de la web se pone en Tienda Nube. En Percha solo se pone una oferta para el local, o para lo que no está en la web.', bloques: [
+      { tipo: 'texto', texto: '**Prenda que está en la web:** la oferta (el precio tachado) se carga **en Tienda Nube** y llega sola a Percha. En la ficha, el interruptor **«La oferta de la web vale también en el local»** decide si la caja la cobra igual: tildado = la caja cobra la oferta; destildado = la oferta es solo para la web.' },
+      { tipo: 'pasos', items: ['Para una oferta **solo del local**: abrí la prenda en el **Catálogo**.', 'Tocá {{▼ Poner oferta}} y escribí a cuánto se vende (ej. **59.990**).', 'En una prenda de la web solo aparece {{Solo en el local}}. En una prenda que no está en la web podés elegir también {{En los dos}} o {{Solo en la web}}.', 'Tocá {{Guardar}}.'] },
+      { tipo: 'texto', texto: '**Contado** y **Débito** parten del precio de oferta. **Mayorista** va siempre sobre el precio de **Lista regular** (el tachado): no toma ofertas ni promociones (packs, N×M, % off).' },
+      { tipo: 'tip', texto: 'Para cambiarla o sacarla: {{Cambiar oferta}} › nuevo precio, o {{Quitar oferta}} (vuelve al de Lista).' },
+      { tipo: 'ojo', texto: 'Si Percha tiene una oferta que la web no tiene, aparece en **Web para revisar** para que decidas: se saca de Percha o se carga en Tienda Nube.' }
     ] },
 
     { id: 'etiquetas-imprimir', grupo: 'compras', p: 'catalogo_ver', titulo: 'Imprimir etiquetas con código de barras', nuevo: '2026-11-09', resumen: 'Desde la ficha o el remito se juntan las etiquetas; en Etiquetas tildás cuáles, elegís qué precio mostrar e imprimís en la Brother.', bloques: [
@@ -405,22 +409,25 @@ window.INSTRUCTIVO = {
       { tipo: 'tip', texto: '¿Sale corrida o cortada? Primero poné en **Ancho** y **Alto** la **medida real** de la etiqueta. Después tocá {{🎯 Imprimir prueba}}: sale una etiqueta con un marco y una **regla en mm**. Si a la izquierda el primer número que se ve es, por ejemplo, **10**, poné **Correr → 10** (si se corta arriba, lo mismo con **Correr ↓**). Lo mejor es que en la ventana de impresión el **Tamaño del papel** sea exactamente el de la etiqueta (si no aparece, se crea en las preferencias de la impresora Brother). Cuando quede bien, administración toca {{Guardar como predeterminado}} y queda así en todas las compus.' },
       { tipo: 'tip', texto: 'En la caja, escaneás la etiqueta y la prenda entra sola al ticket.' }
     ] },
-    { id: 'web-conectar', grupo: 'compras', p: 'configuracion', titulo: 'Publicaciones de la web sin conectar y stock a decidir', nuevo: '2026-11-06', resumen: 'Si algo de la web no está conectado a su prenda, o se conectó con otro stock, el Inicio avisa y vos decidís.', bloques: [
+    { id: 'web-conectar', grupo: 'compras', p: 'conexiones', titulo: 'Web para revisar', nuevo: '2026-12-15', resumen: 'Cuando algo de la web no coincide con Percha, aparece en «Web para revisar» y lo decidís con un botón.', bloques: [
       { tipo: 'pasos', items: [
-        'En el **Inicio**, en «Para mirar», aparece **🔌 Publicaciones de la web sin conectar** cuando hay algo publicado en Tienda Nube que Percha no controla (por ejemplo, una publicación creada a mano en Tienda Nube).',
-        'Tocalo: abre **Cruce de productos › Sin cruzar**. En cada una tocá {{Cruzar}} y elegí la prenda del local.',
-        'Si al conectar el stock **no coincide**, Percha pregunta **¿Cuál stock vale?**: {{Vale Tienda Nube}} pone en el local lo que dice la web; {{Vale el local}} manda a la web lo del local.'] },
-      { tipo: 'tip', texto: 'Mientras no elijas, Percha **no le manda nada a la web** de esa prenda. Lo pendiente queda en **⚖️ Stock a decidir con la web** (Inicio) y en la pestaña **A decidir** del Cruce.' },
-      { tipo: 'tip', texto: 'Lo que se crea en Percha va a la web ya conectado y con el mismo stock: no hay que hacer nada.' }
+        'Menú **Sistema** › **Web para revisar** (las importantes también aparecen en **📌 Pendientes**).',
+        'Cada aviso dice qué pasa: una publicación sin conectar, una prenda nueva que no sabe de qué familia es, un stock distinto, una oferta que está en un lado y no en el otro…',
+        'Tocá {{Decidir}}: ves lo de la web y lo de Percha uno al lado del otro y elegís con un botón (por ejemplo **vale la web** o **vale Percha**).',
+        'Si ya lo corregiste o no hace falta hacer nada, {{Ya lo revisé}}.'] },
+      { tipo: 'tip', texto: '{{Sincronizar ahora}} lee la web en el momento (si no, lo hace sola cada 30 minutos). Lo que se arregla en Tienda Nube desaparece solo de la lista en la próxima lectura.' },
+      { tipo: 'tip', texto: 'Si querés mirarlo con calma: {{Abrir la ficha}} abre la prenda en Percha.' }
     ] },
-    { id: 'prenda-a-la-web', grupo: 'compras', p: 'catalogo_editar', titulo: 'Prenda nueva o color nuevo: va sola a la web', nuevo: '2026-11-04', resumen: 'Se crea en Percha y aparece en Tienda Nube OCULTA, para cargarle las fotos.', bloques: [
-      { tipo: 'pasos', items: ['Creá la prenda en Percha (o agregale el color nuevo, también desde una compra).', 'En unos minutos aparece en **Tienda Nube, oculta**, con sus talles y colores, el precio y el stock.', 'Cargale las **fotos** en Percha (en la ficha, cada una con su color): **en unos minutos están en la web**, y la de cada color queda como foto de esas opciones. También podés cargarlas en Tienda Nube: vuelven solas a Percha.', 'En la ficha, en **Categorías en la web**, tildá las categorías de la tienda (al tildar una se tildan las de arriba). Van **exactas** a la web; si cambian las categorías en Tienda Nube, vuelven solas a Percha. Si no tildaste ninguna, Percha pone las de la prenda más parecida y te avisa para que las revises.', 'Percha también le pone la marca y los datos para Google. En Tienda Nube completá la **descripción** y **mostrala** desde allá.'] },
-      { tipo: 'tip', texto: 'Las prendas nuevas entran también en la categoría **Nuevos Ingresos** (y con la etiqueta «nuevos-ingresos») durante **30 días**; después se sacan solas de ahí y quedan en sus categorías de siempre.' },
-      { tipo: 'ojo', texto: 'Borrar una foto en Percha **no** la borra de la web: si querés sacarla, borrala también en Tienda Nube.' },
-      { tipo: 'tabla', filas: [['Prenda nueva', 'una publicación nueva, oculta'], ['Color nuevo', 'oculto: en la publicación de la prenda, o en una publicación nueva si la prenda tiene una por color'], ['Talle nuevo de un color que ya está', 'se suma a esa publicación (ya tiene fotos)']] },
-      { tipo: 'texto', texto: 'En la ficha de la prenda, **En la web** dice en qué anda: "se sube en unos minutos", "oculta: cargale fotos" o "visible".' },
-      { tipo: 'tip', texto: 'Si una prenda es **solo del local**, en la ficha poné **En la web: No**. Las prendas que ya estaban solo en el local no se suben solas.' },
-      { tipo: 'ojo', texto: 'En Tienda Nube solo se cargan **textos y categorías** y se muestra u oculta (las fotos, en Percha o allá). **Stock y precios se manejan en Percha.**' }
+    { id: 'prenda-a-la-web', grupo: 'compras', p: 'catalogo_editar', titulo: 'Prenda nueva para la web: se crea en Tienda Nube', nuevo: '2026-12-15', resumen: 'Se crea en Tienda Nube y en unos minutos aparece sola en Percha, con su código y el SKU de cada talle y color. El stock entra después, por remito.', bloques: [
+      { tipo: 'pasos', items: [
+        'En **Tienda Nube** creá la publicación: **nombre** como el resto (ej. LESS «NOMBRE» ALGODÓN), **talles y colores**, **precio** (y la oferta, si tiene), **fotos**, **categorías** y **descripción**. Dejá el stock en **0**.',
+        'En unos minutos aparece **sola en Percha**: le pone el **código** que sigue en su familia y un **SKU** a cada talle y color, y se lo escribe también en Tienda Nube.',
+        'Si Percha no está segura de qué familia es, aparece en **Web para revisar** para que la elijas.',
+        'Cuando llega la mercadería, cargá el **remito** en Percha: el stock sube y la web se actualiza sola en un minuto.'] },
+      { tipo: 'tip', texto: 'Las **ventas de la web** entran solas a Percha y descuentan el stock al instante. Las del local también se descuentan solas en la web.' },
+      { tipo: 'tabla', filas: [['Nombre, talles, colores, precio, oferta, fotos y categorías', 'se cambian en **Tienda Nube** y llegan solos a Percha (cada 30 minutos)'], ['Stock', 'lo maneja **Percha** (remitos, ventas, recuentos) y lo manda a la web'], ['Costo, listas del local, código de barras', 'se manejan en **Percha**']] },
+      { tipo: 'ojo', texto: 'En la ficha de Percha, una prenda de la web muestra 🔒 **«Esta prenda está en Tienda Nube»**: el nombre y el precio se ven pero no se editan, y no aparece el botón de talles y colores. Es a propósito: se cambian allá.' },
+      { tipo: 'tip', texto: 'Si en Tienda Nube corregís el **stock** a mano, Percha lo toma en unos 15 a 25 minutos (queda como «Recuento» en el historial). Para mercadería **nueva**, en cambio, siempre remito.' }
     ] },
 
     { id: 'canje', grupo: 'consultas', p: 'ventas_todas', titulo: 'Canje con una influencer', nuevo: '2026-11-05', resumen: 'Prendas sin cargo que salen del stock pero no cuentan como venta.', bloques: [
@@ -442,6 +449,9 @@ window.INSTRUCTIVO = {
     { id: 'glosario', grupo: 'palabras', titulo: 'Qué quiere decir cada cosa', nuevo: '2026-10-31', resumen: 'Las palabras de Percha, explicadas en una línea.', bloques: [
       { tipo: 'tabla', filas: [
         ['Lista', 'el precio normal de la prenda (tarjeta, cuotas, QR)'],
+        ['SKU', 'el código de un talle y color (modelo-talle-color); es el mismo en Percha y en Tienda Nube'],
+        ['Remito', 'el papel con lo que entregó el proveedor: la mercadería nueva entra a Percha siempre por remito'],
+        ['🔒 En Tienda Nube', 'la prenda está en la web: nombre, talles, colores, precio, oferta y fotos se cambian allá y llegan solos'],
         ['Contado', 'el precio pagando en efectivo o transferencia'],
         ['Canal', 'por dónde vino la venta: Local, WhatsApp o Web'],
         ['Código común', 'un código para vender rápido muchas prendas parecidas (ej. BOMBIS «VARIAS»); al cobrar se elige el modelo'],

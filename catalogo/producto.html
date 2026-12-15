@@ -686,11 +686,12 @@ APP.ready.then(async () => {
     const bt = $('#btn-oferta'); if (bt) bt.onclick = () => editarOferta(cb);
   }
   async function editarOferta(cb) {
-    const a = ofertas.actual; let donde = a ? a.k : 'ambos';
+    const a = ofertas.actual; let donde = a ? a.k : (enLaWeb ? 'local' : 'ambos');
+    const opciones = enLaWeb ? DONDE.filter(d => d.k === 'local' || (a && d.k === a.k)) : DONDE;   // 15/12: la oferta de la web se pone en Tienda Nube
     const AYUDA = { ambos: 'En la caja y en la web se ve el de Lista <s>tachado</s>. Contado y Débito parten de este precio.', local: 'Solo en la caja (local, WhatsApp y las otras ventas de Percha). En la web sigue al precio de Lista.', web: 'Solo en Tienda Nube (se actualiza sola en unos minutos). En la caja sigue al precio de Lista.' };
-    const m = modal(`<h2>Oferta</h2><p class="sub">${esc(producto.nombre)} · precio de Lista ${fmt.pesos(cb.base)}</p>
+    const m = modal(`<h2>Oferta</h2><p class="sub">${esc(producto.nombre)} · precio de Lista ${fmt.pesos(cb.base)}</p>${enLaWeb ? '<p class="sub" style="font-size:12.5px;margin-top:6px">🔒 Esta prenda está en la web: la oferta de la web se pone en <b>Tienda Nube</b> y llega sola. Acá podés poner una oferta <b>solo para el local</b>.</p>' : ''}
       <div class="campo" style="margin-top:12px"><label>Se vende a</label><input id="of-precio" inputmode="decimal" value="${a ? fmt.num(a.precio) : ''}" placeholder="Ej: 59.990" autocomplete="off"></div>
-      <div class="campo"><label>Dónde vale</label><div class="of-donde">${DONDE.map(d => `<button type="button" data-d="${d.k}" class="${d.k === donde ? 'on' : ''}">${d.boton}</button>`).join('')}</div></div>
+      <div class="campo"><label>Dónde vale</label><div class="of-donde">${opciones.map(d => `<button type="button" data-d="${d.k}" class="${d.k === donde ? 'on' : ''}">${d.boton}</button>`).join('')}</div></div>
       <p class="sub" id="of-ayuda" style="font-size:12.5px"></p>
       <div class="pie">${a ? '<button class="btn peligro" data-quitar style="margin-right:auto">Quitar oferta</button>' : ''}<button class="btn" data-no>Cancelar</button><button class="btn primario" data-si>Guardar</button></div>`, { fijo: true });
     const ayuda = () => { $('#of-ayuda', m).innerHTML = AYUDA[donde]; }; ayuda();
@@ -728,7 +729,7 @@ APP.ready.then(async () => {
       const c = calc(l), fijo = c.fijo;
       tb.insertAdjacentHTML('beforeend', `<tr><td>${esc(l.nombre)}${l.predeterminada ? ' <span class="chip">base</span>' : ''}</td><td><small>${reglaTxt(l, c)}</small></td>
         <td class="num num-f">${c.rebaja ? `<s style="color:var(--tinta-3);font-weight:400">${fmt.pesos(l.predeterminada ? c.base : PRECIOS.calcular({ id: '', producto_id: id || '', precio: c.base }, l.id, pctx, { sinRebajas: true, categoria_id: form.categoria_id.value || null }).precio)}</s> ` : ''}${fmt.pesos(c.precio)}${fijo ? ' <span class="chip aviso" title="Precio especial puesto a mano: no cambia cuando cambia el de Lista">especial</span>' : ''}</td>
-        <td>${APP.esAdmin && id ? (l.predeterminada && !fijo ? `<button class="btn chico primario" data-cambiar>Cambiar precio</button>` : `<button class="btn chico" data-fijar="${l.id}" title="${fijo ? 'Vuelve a calcularse solo desde el de Lista' : 'Un precio a mano solo para esta lista (deja de seguir al de Lista)'}">${fijo ? 'Volver a la regla' : 'Precio especial'}</button>`) : ''}</td></tr>`);
+        <td>${APP.esAdmin && id ? (l.predeterminada && !fijo ? (enLaWeb ? '<small style="color:var(--tinta-3)">Se cambia en Tienda Nube</small>' : `<button class="btn chico primario" data-cambiar>Cambiar precio</button>`) : `<button class="btn chico" data-fijar="${l.id}" title="${fijo ? 'Vuelve a calcularse solo desde el de Lista' : 'Un precio a mano solo para esta lista (deja de seguir al de Lista)'}">${fijo ? 'Volver a la regla' : 'Precio especial'}</button>`) : ''}</td></tr>`);
     });
     // cambiar el precio de Lista: se ve en el momento cómo quedan las demás listas
     { const bc = $('[data-cambiar]', tb); if (bc) bc.onclick = () => {
