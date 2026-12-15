@@ -24,9 +24,15 @@ export async function sincronizarCatalogo(admin: any, cx: any, token: string, op
   const variantes = await pag("variantes", "id,producto_id,sku,ean,talle_id,color_id", (q: any) => q.eq("empresa_id", e).eq("activa", true));
   const atributos = await pag("atributos", "id,tipo,codigo,nombre", (q: any) => q.eq("empresa_id", e));
   const porCodigo = new Map(productos.map((p: any) => [norm(p.codigo), p]));
+  // 172 (15/12): el SKU de la web es el del talle·color de Percha (100373-SAL) y el MPN el código del modelo (100373): se busca la
+  // prenda por el SKU como código, por el SKU de un talle·color y por el MPN, en ese orden
+  const porSkuVar = new Map<string, any>();
+  const deCodigo = (v: any) => { if (!v) return undefined; const s = norm(v.sku || ""), m = norm(v.mpn || ""); return (s && (porCodigo.get(s) || porSkuVar.get(s))) || (m && porCodigo.get(m)) || undefined; };
   const attr = new Map(atributos.map((a: any) => [a.id, a]));
   const varsPorProducto = new Map<string, any[]>(); variantes.forEach((v: any) => { const l = varsPorProducto.get(v.producto_id) || []; l.push(v); varsPorProducto.set(v.producto_id, l); });
   const porEan = new Map(variantes.filter((v: any) => v.ean).map((v: any) => [norm(v.ean), v]));
+  const prodPorId = new Map(productos.map((p: any) => [p.id, p]));
+  variantes.forEach((v: any) => { const p: any = prodPorId.get(v.producto_id), k = norm(v.sku || ""); if (p && !p.es_generico && k && k !== norm(p.codigo) && !porSkuVar.has(k)) porSkuVar.set(k, p); });
   // puntaje de coincidencia entre un valor del canal y un atributo de Percha: exacto > exacto por código > contiene
   const puntaje = (a: any, valor: string) => {
     if (!a) return 0; const v = norm(valor); if (!v) return 0;
@@ -59,7 +65,7 @@ export async function sincronizarCatalogo(admin: any, cx: any, token: string, op
       catsDe.set(String(p.id), { pub: !!p.published, ids: (p.categories || []).map((c: any) => Number(c.id)) });
       const attrs: string[] = (p.attributes || []).map((a: any) => es(a));
       const img = primeraImagen(p);   // la primera según el orden de la web
-      const prodPercha = porCodigo.get(norm((p.variants?.[0]?.sku || p.variants?.[0]?.mpn || "")));
+      const prodPercha = deCodigo(p.variants?.[0]);
       for (const v of p.variants || []) {
         const vals: string[] = (v.values || []).map((x: any) => es(x));
         const valoresPorAttr: Record<string, string> = {}; attrs.forEach((a, i) => { valoresPorAttr[norm(a)] = vals[i] || ""; });
@@ -67,8 +73,7 @@ export async function sincronizarCatalogo(admin: any, cx: any, token: string, op
         const colorTN = valoresPorAttr["color"] ?? valoresPorAttr["estampa"] ?? "";
         // cruce
         let variante_id: string | null = null, cruce = "ninguno";
-        const codigoV = norm(v.sku || v.mpn || "");
-        let prodV = porCodigo.get(codigoV) || prodPercha;
+        let prodV = deCodigo(v) || prodPercha;
         // el SKU es el de un código general (Emi carga muchos modelos con el mismo código): si el modelo existe en Percha
         // con el mismo nombre, se cruza con el modelo; si no, queda en el código general (y al venderse pide elegir el modelo)
         if (prodV && prodV.es_generico) prodV = porNombreDe(es(p.name)) || prodV;
