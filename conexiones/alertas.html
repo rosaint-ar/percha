@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Web para revisar · Percha</title>
 <meta name="app-root" content="../">
-<link rel="stylesheet" href="../shell/shell.css?v=202612011837">
+<link rel="stylesheet" href="../shell/shell.css?v=202612151539">
 <style>
   /* ---------- sincronización con Tienda Nube ---------- */
   .sy{display:flex;align-items:center;gap:16px;flex-wrap:wrap;background:var(--superficie-2);border:1px solid var(--linea);border-radius:16px;padding:12px 16px;margin-bottom:14px}
@@ -136,9 +136,9 @@
   <div id="lista"><div class="wa-vacio">Buscando…</div></div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../shared/supabase.js?v=202612011837"></script>
-<script src="../shell/shell.js?v=202612011837"></script>
-<script src="../shared/cruce.js?v=202612011837"></script>
+<script src="../shared/supabase.js?v=202612151539"></script>
+<script src="../shell/shell.js?v=202612151539"></script>
+<script src="../shared/cruce.js?v=202612151539"></script>
 <script>
 // Percha · Web para revisar (sql/159-162, 01/12/2026). Las alertas las deja la lectura automática Tienda Nube → Percha (cada
 // 30 minutos, o al tocar «Sincronizar ahora»). Cada alerta se decide en una ventana con la duda a la vista (web vs Percha) y
@@ -155,6 +155,8 @@ APP.ready.then(async () => {
   const ORDEN = Object.keys(TIPOS);
   const pesos = n => n == null ? '—' : fmt.pesos(n);
   let A = [], filtro = null;
+  // 15/12 (sql/166): las familias, para elegir la de una prenda nueva cuando no se deduce del nombre
+  let FAMS = []; sb.from('categorias').select('codigo,nombre').eq('empresa_id', e).eq('activa', true).order('codigo').then(({ data }) => { FAMS = (data || []).filter(c => /^\d{2}$/.test(c.codigo || '')); });
 
   // =============== sincronización (animación TN ⇄ Percha) ===============
   const SY = $('#sy');
@@ -321,7 +323,10 @@ APP.ready.then(async () => {
       case 'prenda_nueva': {
         preg = 'Esta prenda está en la web y no en Percha.';
         cuerpo = tablaWeb();
-        O('➕', 'Crearla en Percha', 'Con sus talles, colores, precio y el stock de la web; queda conectada', 'crear_prenda', null, true);
+        if (a.datos && a.datos.falta_familia) {
+          preg = 'Esta prenda es nueva en la web y no sé de qué familia es. Elegila y se crea con el próximo código de esa familia.';
+          FAMS.forEach(c => O('➕', `${c.nombre} (${c.codigo})`, 'Se crea con sus talles, colores, precio y el stock de la web', 'crear_prenda', { familia: c.codigo }));
+        } else O('➕', 'Crearla en Percha', 'Con sus talles, colores, precio y el stock de la web; queda conectada', 'crear_prenda', null, true);
         O('🔎', 'Ya existe en Percha: conectarla…', 'Abre «Cruce de productos» para elegir el talle·color de cada opción', 'ir', { href: 'cruce.html' });
         break;
       }

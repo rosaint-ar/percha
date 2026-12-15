@@ -61,8 +61,9 @@ Deno.serve(async (req) => {
     const cerradas = new Set<number>();
     try {
       const out = await empujar(cx, sec.access_token, (f: any[]) => { filas = f; }, cerradas);
+      if (!simular) { try { out.skus = await escribirSkus(cx, sec.access_token); } catch (err) { out.skus = { error: String((err as Error)?.message || err).slice(0, 200) }; } }
       resumen.push(out);
-      if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-push", conexion_id: cx.id, inicio, ok: !out.errores && !out.error, errores: +out.errores || (out.error ? 1 : 0), resumen: { actualizadas: out.actualizadas, errores: out.errores, error: out.error, frenado: out.frenado, reconciliar: out.reconciliar, cambios: (out.cambios || []).slice(0, 20) } });
+      if (!simular) await admin.from("fn_corridas").insert({ funcion: "tn-push", conexion_id: cx.id, inicio, ok: !out.errores && !out.error, errores: +out.errores || (out.error ? 1 : 0), resumen: { actualizadas: out.actualizadas, errores: out.errores, error: out.error, frenado: out.frenado, reconciliar: out.reconciliar, cambios: (out.cambios || []).slice(0, 20), skus: out.skus } });
     } catch (err) {
       const msg = String((err as Error)?.message || err).slice(0, 300);
       resumen.push({ conexion: cx.id, error: msg });
@@ -77,6 +78,22 @@ Deno.serve(async (req) => {
     }
   }
   return json({ ok: true, resumen });
+
+  // 15/12 (sql/166): las prendas dadas de alta desde la web llevan un SKU por talle·color (MODELO-COLOR-TALLE). Se escribe en la web
+  // SOLO el campo SKU (y el MPN = código del modelo) de cada opción; nada de stock, precio ni nombre. Hasta 40 por vuelta.
+  async function escribirSkus(cx: any, token: string): Promise<any> {
+    const headers = { Authentication: `bearer ${token}`, "User-Agent": UA, "Content-Type": "application/json" };
+    const base = `https://api.tiendanube.com/2025-03/${cx.externo_id}`;
+    const { data: pend, error } = await admin.rpc("canal_sku_pendientes", { p_conexion: cx.id, p_limite: 40 });
+    if (error) return { error: error.message };
+    let ok = 0; const errores: string[] = [];
+    for (const p of pend || []) {
+      const r = await fetch(`${base}/products/${p.producto_ext}/variants/${p.variante_ext}`, { method: "PUT", headers, body: JSON.stringify({ sku: p.sku, mpn: p.codigo }) });
+      if (r.ok) { await admin.from("canal_items").update({ sku: p.sku, mpn: p.codigo }).eq("id", p.id); ok++; }
+      else { errores.push(`${p.sku}: ${r.status}`); if (r.status === 429) break; }
+    }
+    return { escritos: ok, errores };
+  }
 
   async function empujar(cx: any, token: string, tomar: (f: any[]) => void, cerradas: Set<number>): Promise<any> {
     const headers = { Authentication: `bearer ${token}`, "User-Agent": UA, "Content-Type": "application/json" };
@@ -187,7 +204,7 @@ Deno.serve(async (req) => {
     }
 
     const items: any[] = [];   // de a tandas: una lista larga de ids no entra en la dirección de la consulta
-    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,stock_acordado,talle_canal,color_canal,publicado,stock_a_decidir,de_percha,oculta_por_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
+    for (let i = 0; i < variantes.length; i += 300) items.push(...await pag(() => admin.from("canal_items").select("id,variante_id,producto_ext,variante_ext,stock,stock_acordado,web_cambio_visto,web_cambio_valor,talle_canal,color_canal,publicado,stock_a_decidir,de_percha,oculta_por_percha").eq("conexion_id", cx.id).in("variante_id", variantes.slice(i, i + 300))));
     const stocks: any[] = [];
     for (let i = 0; i < variantes.length; i += 300) { const { data } = await admin.from("v_variantes").select("id,producto_id,producto_tipo,sku,stock,fallas,producto_nombre,talle_nombre,color_nombre,activa").in("id", variantes.slice(i, i + 300)); stocks.push(...(data || [])); }
     const infoVar = new Map(stocks.map((s: any) => [s.id, s]));
@@ -358,7 +375,7 @@ Deno.serve(async (req) => {
           const webTot = ahora.reduce((a: number, x: any) => a + x, 0);
           const perTot = destinos.reduce((a: number, _d: any, i: number) => a + (valores.get(i) || 0), 0);
           const acordTot = destinos.every((d: any) => d.stock_acordado != null) ? destinos.reduce((a: number, d: any) => a + +d.stock_acordado, 0) : null;
-          const anotar = async (vals: number[]) => { for (let i = 0; i < destinos.length; i++) await admin.from("canal_items").update({ stock: vals[i], stock_acordado: vals[i], actualizado: new Date().toISOString() }).eq("id", destinos[i].id); };
+          const anotar = async (vals: number[]) => { for (let i = 0; i < destinos.length; i++) await admin.from("canal_items").update({ stock: vals[i], stock_acordado: vals[i], web_cambio_visto: null, web_cambio_valor: null, actualizado: new Date().toISOString() }).eq("id", destinos[i].id); };
           const etiqueta = `${v.producto_nombre} ${[v.talle_nombre, v.color_nombre].filter(Boolean).join(" ")}`;
           if (webTot === perTot) { await anotar(ahora as number[]); ok++; await cerrar(vid, { error: null, stock_anterior: webTot, stock_enviado: webTot }); continue; }
           const cambioWeb = acordTot !== null && webTot !== acordTot, cambioPercha = acordTot === null || perTot !== acordTot;
@@ -366,7 +383,29 @@ Deno.serve(async (req) => {
           // un pedido de la web en camino (se está cargando o cancelando): se espera; el control de cada 10 minutos lo vuelve a mirar
           if (cambioWeb && tocadoPorPedido) { await cerrar(vid, { error: "esperando un pedido de la web" }); continue; }
           if (cambioWeb && !cambioPercha) {
-            // lo corrigieron en Tienda Nube: Percha toma el número de la web
+            // 15/12 (sql/164): NO se toma en el momento. Tienda Nube descuenta el stock un segundo ANTES de crear el pedido
+            // (pedido #2444, 9/12): el aviso llega antes que el pedido y parecía una corrección a mano → descuento doble.
+            // Se anota cuándo se vio y se confirma a los 15 minutos, mirando todos los pedidos de la web desde 2 h antes.
+            const visto = destinos[0].web_cambio_visto ? new Date(destinos[0].web_cambio_visto).getTime() : 0;
+            if (!visto || +destinos[0].web_cambio_valor !== webTot) {
+              for (const d of destinos) await admin.from("canal_items").update({ web_cambio_visto: new Date().toISOString(), web_cambio_valor: webTot }).eq("id", d.id);
+              await cerrar(vid, { error: `la web cambió de ${acordTot} a ${webTot}: se confirma en 15 minutos (puede ser un pedido)` }); continue;
+            }
+            if (Date.now() - visto < 15 * 60 * 1000) { await cerrar(vid, { error: `la web cambió de ${acordTot} a ${webTot}: se confirma en 15 minutos (puede ser un pedido)` }); continue; }
+            let hayPedido = false, pedidosLeidos = true;
+            try {
+              const desdeP = new Date(visto - 2 * 3600 * 1000).toISOString();
+              for (let page = 1; page <= 5 && !hayPedido; page++) {
+                const r = await fetch(`${base}/orders?status=any&per_page=200&page=${page}&created_at_min=${encodeURIComponent(desdeP)}&fields=id,products`, { headers });
+                if (r.status === 404) break; if (!r.ok) { pedidosLeidos = false; break; }
+                const lote = await r.json(); if (!Array.isArray(lote) || !lote.length) break;
+                if (lote.some((o: any) => (o.products || []).some((pr: any) => destinos.some((d: any) => String(d.variante_ext) === String(pr.variant_id))))) hayPedido = true;
+                if (lote.length < 200) break;
+              }
+            } catch (_) { pedidosLeidos = false; }
+            if (!pedidosLeidos) { await cerrar(vid, { error: "no se pudieron leer los pedidos de la web: se confirma en la próxima vuelta" }); continue; }
+            if (hayPedido) { await cerrar(vid, { error: "esperando un pedido de la web" }); continue; }
+            // lo corrigieron en Tienda Nube (se confirmó: sigue igual y no hay pedido): Percha toma el número de la web
             const { data: dep } = await admin.from("depositos").select("id").eq("empresa_id", cx.empresa_id).eq("principal", true).limit(1).maybeSingle();
             const { error: eM } = await admin.from("stock_movimientos").insert({ empresa_id: cx.empresa_id, variante_id: vid, deposito_id: dep?.id ?? null, cantidad: webTot - perTot, tipo: "ajuste", motivo: "Recuento", nota: `Corregido en Tienda Nube: la web pasó de ${acordTot} a ${webTot}` });
             if (eM) { err++; await fallar(vid, "no se pudo tomar el stock de la web: " + eM.message); continue; }
@@ -402,7 +441,7 @@ Deno.serve(async (req) => {
         const f = await ponerVariante(d, { stock: valor });
         if (f === "429") break; if (f === "404") continue;
         if (f) { fallo = f; break; }
-        await admin.from("canal_items").update({ stock: valor, stock_acordado: valor, actualizado: new Date().toISOString() }).eq("id", d.id);
+        await admin.from("canal_items").update({ stock: valor, stock_acordado: valor, web_cambio_visto: null, web_cambio_valor: null, actualizado: new Date().toISOString() }).eq("id", d.id);
         detalle.push(`${d.producto_ext}/${d.variante_ext} ${d.talle_canal || ""} ${d.color_canal || ""}: ${d.stock} → ${valor}${res ? ` (−${res} de pedidos sin cargar)` : ""}`);
       }
       if (simular) continue;
