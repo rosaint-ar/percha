@@ -105,8 +105,16 @@ Deno.serve(async (req) => {
       }
     }
     // catálogos de apoyo
-    // todas las variantes del canal (PostgREST corta en 1000: se pagina)
-    let items: any[] = []; for (let d = 0; ; d += 1000) { const { data } = await admin.from("canal_items").select("variante_ext,variante_id,producto_ext,talle_canal,color_canal").eq("conexion_id", cx.id).order("id").range(d, d + 999); items = items.concat(data || []); if (!data || data.length < 1000) break; }
+    // 17/12 (cuota de tráfico de Supabase): solo las opciones de la web que aparecen en estos pedidos (porExt se usa únicamente
+    // con el variant_id de cada producto del pedido). Antes se bajaba todo el catálogo conectado en cada vuelta, hubiera o no
+    // pedidos. Si la lectura falla, la vuelta se corta sin avanzar la marca: los pedidos se vuelven a leer en la próxima.
+    const exts = [...new Set(pedidos.flatMap((o: any) => (o.products || []).map((pr: any) => String(pr.variant_id))))];
+    let items: any[] = [];
+    for (let i = 0; i < exts.length; i += 150) {
+      const { data, error } = await admin.from("canal_items").select("variante_ext,variante_id,producto_ext,talle_canal,color_canal").eq("conexion_id", cx.id).in("variante_ext", exts.slice(i, i + 150)).order("id");
+      if (error) { await admin.from("conexiones").update({ pedidos_hasta: null, ultimo_error: "Pedidos: no se pudo leer el catálogo (" + error.message + ")" }).eq("id", cx.id); throw new Error("No se pudo leer el catálogo de la web: " + error.message); }
+      items = items.concat(data || []);
+    }
     const porExt = new Map(items.map((i: any) => [i.variante_ext, i]));
     // todas, también las apagadas (se apagan para que no salgan en la caja, pero los pedidos de la web las siguen usando)
     const { data: formas } = await admin.from("formas_pago").select("id,nombre,tipo,activa").eq("empresa_id", e);

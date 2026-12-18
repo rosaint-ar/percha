@@ -100,8 +100,10 @@ Deno.serve(async (req) => {
     const base = `https://api.tiendanube.com/2025-03/${cx.externo_id}`;
     let reconciliar: any = null;
 
-    // ---- cada 10 minutos (06/12; antes cada hora): qué está visible en la web y con cuánto stock (en Tienda Nube también lo cambian a mano) ----
-    if (!simular && (body.refrescar || !cx.ultimo_refresco_web || Date.now() - new Date(cx.ultimo_refresco_web).getTime() > 10 * 60 * 1000)) {
+    // ---- cada hora (17/12, por pulso; 06/12 era cada 10 minutos): qué está visible en la web y con cuánto stock. Es la red de
+    // seguridad: lo de cada momento llega por la cola (ventas, remitos, ajustes) y por los avisos de Tienda Nube (product/updated).
+    // El cron solo despierta a tn-push si hay trabajo (tn_push_cron, sql/175), y uno de los trabajos es este control vencido. ----
+    if (!simular && (body.refrescar || !cx.ultimo_refresco_web || Date.now() - new Date(cx.ultimo_refresco_web).getTime() > 60 * 60 * 1000)) {
       const web = new Map<string, { pub: boolean; stock: number | null }>(); let completo = true;
       for (let page = 1; page <= 50; page++) {
         const r = await fetch(`${base}/products?per_page=200&page=${page}&fields=id,published,variants`, { headers });
@@ -175,7 +177,15 @@ Deno.serve(async (req) => {
     };
     // 1) los recientes, leídos de la web en este momento (puede haber pedidos que el importador todavía no vio)
     const enPercha = new Map<string, any>();
-    const cps = await pag(() => admin.from("canal_pedidos").select("pedido_ext,numero_ext,venta_id,estado_ext,pago_ext,datos").eq("conexion_id", cx.id));
+    // 17/12 (cuota de tráfico): el detalle (datos) solo de los que pueden reservar (sin venta y sin cancelar); antes se bajaba
+    // el detalle de todos los pedidos en cada vuelta. Si no se puede leer, la vuelta no manda nada (como cuando falla la web).
+    const cps = await pag(() => admin.from("canal_pedidos").select("pedido_ext,numero_ext,venta_id,estado_ext,pago_ext").eq("conexion_id", cx.id));
+    const reservan = cps.filter((p: any) => !p.venta_id && p.estado_ext !== "cancelled" && p.pago_ext !== "refunded" && p.pago_ext !== "voided").map((p: any) => String(p.pedido_ext));
+    for (let i = 0; i < reservan.length; i += 100) {
+      const { data, error } = await admin.from("canal_pedidos").select("pedido_ext,datos").eq("conexion_id", cx.id).in("pedido_ext", reservan.slice(i, i + 100));
+      if (error) throw new Error("No se pudieron leer los pedidos guardados: " + error.message);
+      for (const d of data || []) for (const p of cps) if (String(p.pedido_ext) === String(d.pedido_ext)) p.datos = d.datos;
+    }
     for (const p of cps) enPercha.set(String(p.pedido_ext), p);
     const desde = new Date(new Date(cx.ultima_sync_pedidos || cx.creada).getTime() - 30 * 60 * 1000).toISOString();
     let pedidosOk = true;
