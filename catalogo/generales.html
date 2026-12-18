@@ -27,6 +27,7 @@
   .bolsa .fotos img,.bolsa .fotos span{width:42px;height:42px;border-radius:50%;object-fit:cover;border:2px solid var(--superficie-2);background:var(--relleno-2);margin-left:-12px;box-shadow:0 2px 6px rgba(21,23,28,.12)}
   .bolsa .fotos :first-child{margin-left:0}
   .bolsa .fotos span{display:grid;place-items:center;font:700 12px var(--f-ui);color:var(--tinta-3)}
+  .bolsa .fotos .vacia{background:transparent;border:2px dashed rgba(var(--acento-rgb),.3);box-shadow:none;color:rgba(var(--acento-rgb),.55);font-size:11px}
   .bolsa .n{font:800 30px/1 var(--f-titulo);letter-spacing:-.03em;display:inline-block}
   .bolsa .n small{font:600 12.5px var(--f-ui);color:var(--tinta-3);letter-spacing:0;margin-left:5px}
   .bolsa .nom{font:800 15px/1.25 var(--f-titulo);letter-spacing:-.01em;margin-top:4px}
@@ -81,6 +82,7 @@
   .mod button.sumar:hover{background:var(--acento);color:var(--acento-tinta);border-color:var(--acento)}
   .mod.entra{animation:entra .6s cubic-bezier(.3,1.5,.5,1) both}
   .vacio-b{padding:22px 14px;text-align:center;color:var(--tinta-3);font-size:13px;grid-column:1/-1}
+  .vacio-b .mas-chico{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:50%;background:var(--lila);color:var(--acento);font-weight:800}
   .vacio-b b{display:block;font:800 15px var(--f-titulo);color:var(--tinta-2);margin-bottom:4px}
   .dato{font-size:13px;padding:9px 12px;border-bottom:1px solid var(--linea)}
   .dato:last-child{border-bottom:0}
@@ -96,8 +98,8 @@
   .bolsa.late .asa{animation:asa .55s ease}
   .pop{animation:pop .45s ease}
   .volando{position:fixed;z-index:9999;pointer-events:none;border-radius:50%;object-fit:cover;box-shadow:0 8px 20px rgba(21,23,28,.25);background:var(--acento)}
-  .detalle{animation:aparecer .3s ease both}
-  @media (prefers-reduced-motion:reduce){.bolsa .asa,.bolsa .cuerpo,.mod,.mod button{transition:none}.mod.entra,.bolsa.late .cuerpo,.bolsa.late .asa,.pop,.detalle{animation:none}}
+  .detalle.abre{animation:aparecer .3s ease both}
+  @media (prefers-reduced-motion:reduce){.bolsa .asa,.bolsa .cuerpo,.mod,.mod button{transition:none}.mod.entra,.bolsa.late .cuerpo,.bolsa.late .asa,.pop,.detalle.abre{animation:none}}
 
   /* ---------- ventana «Nueva bolsa» ---------- */
   .op-modo{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:4px}
@@ -127,7 +129,7 @@ APP.ready.then(async () => {
   const quieto = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const paginar = async q => { let d = 0, t = []; while (true) { const { data, error } = await q().range(d, d + 999); if (error) throw error; t = t.concat(data || []); if (!data || data.length < 1000) break; d += 1000; } return t; };
   const nrm = s => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
-  let productos = [], familias = [], stockGen = {}, sel = params.get('g') || null, busca = '', sumq = '', recien = null, abiertaRegla = false;
+  let abre = true, productos = [], familias = [], stockGen = {}, sel = params.get('g') || null, busca = '', sumq = '', recien = null, abiertaRegla = false;
 
   async function cargar() {
     const [ps, { data: cs }] = await Promise.all([
@@ -213,14 +215,14 @@ APP.ready.then(async () => {
       return `<button class="bolsa${sel === g.id ? ' on' : ''}" data-b="${g.id}" aria-pressed="${sel === g.id}">
         <span class="asa"></span>
         <span class="cuerpo">
-          <span class="fotos">${fotos.map(p => foto(p)).join('')}${mods.length > fotos.length ? `<span>+${fmt.num(mods.length - fotos.length)}</span>` : ''}${!mods.length ? '<span>0</span>' : ''}</span>
+          <span class="fotos">${fotos.map(p => foto(p)).join('')}${mods.length > fotos.length ? `<span>+${fmt.num(mods.length - fotos.length)}</span>` : ''}${!mods.length ? '<span class="vacia">vacía</span>' : ''}</span>
           <span><span class="n">${fmt.num(mods.length)}</span><small style="font:600 12.5px var(--f-ui);color:var(--tinta-3);margin-left:5px">modelo${mods.length === 1 ? '' : 's'}</small></span>
           <span class="nom">${esc(g.nombre)}</span>
           <span class="meta"><span class="cod">${esc(g.codigo)}</span>· ${fmt.pesos(g.precio)}<span class="modo${esMano(g) ? ' mano' : ''}">${esMano(g) ? 'a mano' : 'por regla'}</span></span>
         </span></button>`;
     }).join('') + (puedeEditar ? `<button class="bolsa nueva" data-nueva><span class="asa"></span><span class="cuerpo"><span class="mas">+</span><b>Nueva bolsa</b><small>Para juntar modelos (ej. Navidad) y venderlos o ingresarlos rápido</small></span></button>` : '');
     $$('.bolsa[data-b]').forEach(b => b.onclick = () => {
-      sel = sel === b.dataset.b ? null : b.dataset.b; busca = ''; sumq = ''; abiertaRegla = false;
+      sel = sel === b.dataset.b ? null : b.dataset.b; busca = ''; sumq = ''; abiertaRegla = false; abre = true;
       history.replaceState(null, '', sel ? '?g=' + sel : location.pathname);
       pintarBolsas(); pintarDetalle();
       if (sel) document.getElementById('detalle').scrollIntoView({ behavior: quieto ? 'auto' : 'smooth', block: 'nearest' });
@@ -237,7 +239,7 @@ APP.ready.then(async () => {
     const vis = q ? mods.filter(p => nrm(p.nombre + ' ' + p.codigo).includes(q)) : mods;
     const sacados = mano ? [] : (f.quitar || []).map(prod).filter(Boolean);
     const conFoco = document.activeElement && document.activeElement.matches && (document.activeElement.matches('[data-busca]') ? 'busca' : document.activeElement.matches('[data-sumq]') ? 'sumq' : null);
-    cont.innerHTML = `<div class="card detalle">
+    cont.innerHTML = `<div class="card detalle${abre ? ' abre' : ''}">
       <div class="det-cab"><div><h2>${esc(g.nombre)}</h2><div class="meta"><span class="cod">${esc(g.codigo)}</span> · ${fmt.pesos(g.precio)}</div></div>
         <div class="acc">${puedeEditar && !mano ? `<button class="btn chico" data-edit>Cambiar la regla</button>` : ''}<a class="btn chico" href="producto.html?id=${g.id}">Ficha</a>${puedeEditar ? `<button class="btn chico" data-comun title="Si se creó como código general por error y en realidad es una prenda">No es código general</button><button class="btn chico peligro" data-borrar>Eliminar</button>` : ''}</div></div>
       <div class="segm" role="group" aria-label="Cómo se llena"><button data-modo="mano" class="${mano ? 'on' : ''}"${puedeEditar ? '' : ' disabled'}>✋ A mano</button><button data-modo="regla" class="${mano ? '' : 'on'}"${puedeEditar ? '' : ' disabled'}>⚙︎ Por regla</button></div>
@@ -248,7 +250,7 @@ APP.ready.then(async () => {
       <div class="det-cols">
         <div class="panel"><div class="tit">Adentro <span class="cuenta" data-cuenta>${fmt.num(mods.length)}</span><input data-busca placeholder="Buscar adentro…" value="${esc(busca)}"></div>
           <div class="mods" data-adentro>${vis.map(p => `<div class="mod${recien === p.id ? ' entra' : ''}" data-p="${p.id}">${foto(p)}<div class="txt"><a href="producto.html?id=${p.id}">${esc(p.nombre)}</a><small>${esc(p.codigo)}</small>${!mano && !porRegla.has(p.id) ? '<span class="mano">a mano</span>' : ''}</div>${puedeEditar ? `<button class="sacar" data-sacar="${p.id}" title="Sacar de la bolsa" aria-label="Sacar ${esc(p.nombre)}">×</button>` : ''}</div>`).join('')
-            || `<div class="vacio-b">${q ? 'Ninguno con ese nombre.' : mano ? '<b>La bolsa está vacía</b>Buscá a la derecha los modelos que van y tocá <b>+</b>.' : 'Ninguno: revisá la regla.'}</div>`}</div></div>
+            || `<div class="vacio-b">${q ? 'Ninguno con ese nombre.' : mano ? '<b>La bolsa está vacía</b>Buscá a la derecha los modelos que van y tocá <span class="mas-chico">+</span>.' : 'Ninguno: revisá la regla.'}</div>`}</div></div>
         <div>
           ${puedeEditar ? `<div class="panel"><div class="tit">+ Sumar modelos</div><div class="buscar-sumar"><input data-sumq placeholder="Nombre o código (ej. christmas, merry)…" value="${esc(sumq)}"></div><div class="mods una" data-sumres></div></div>` : ''}
           <div class="panel"><div class="dato"><small>Sin identificar</small><b>${fmt.num(stockGen[g.id] || 0)}</b> unidades cargadas con esta bolsa, sin saber el modelo</div>
@@ -256,7 +258,7 @@ APP.ready.then(async () => {
           ${sacados.length ? `<div class="panel"><div class="tit">Sacados a mano (${sacados.length})</div><div class="mods una">${sacados.map(p => `<div class="mod">${foto(p)}<div class="txt"><a href="producto.html?id=${p.id}">${esc(p.nombre)}</a><small>${esc(p.codigo)}</small></div>${puedeEditar ? `<button class="sumar" data-volver="${p.id}" title="Volver a sumar" aria-label="Volver a sumar ${esc(p.nombre)}">+</button>` : ''}</div>`).join('')}</div></div>` : ''}
         </div>
       </div></div>`;
-    recien = null;
+    recien = null; abre = false;
     const card = $('.detalle', cont);
 
     const bq = $('[data-busca]', card); bq.oninput = () => { busca = bq.value; pintarDetalle(); };
@@ -388,7 +390,7 @@ APP.ready.then(async () => {
       const rv = await sb.from('variantes').insert(APP.conEmpresa({ producto_id: r.data.id, sku: codigo }));
       if (rv.error) { toast('La bolsa se creó, pero falta su variante: ' + mensajeError(rv.error), 'error'); }
       m.cerrar(); toast(`Bolsa ${nombre} creada (${codigo})`);
-      sel = r.data.id; history.replaceState(null, '', '?g=' + sel);
+      sel = r.data.id; abre = true; history.replaceState(null, '', '?g=' + sel);
       await cargar(); pintarBolsas(); latir(sel); pintarDetalle();
       const s = $('[data-sumq]'); if (s) s.focus();
     };
