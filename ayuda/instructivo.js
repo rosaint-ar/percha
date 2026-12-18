@@ -5,7 +5,7 @@
    Tipos de bloque: texto · pasos · ojo (cuidado) · tip · ejemplo (titulo + filas [a, b]) · tabla (filas [a, b]) · decir (qué decirle a la clienta).
    nuevo: 'AAAA-MM-DD' → sale en "Novedades" durante 3 semanas. */
 window.INSTRUCTIVO = {
-  actualizado: '2026-12-15',
+  actualizado: '2026-12-18',
   grupos: [
     { id: 'dia', titulo: 'Empezar el día', icono: '☀️' },
     { id: 'vender', titulo: 'Vender', icono: '🛍️' },
@@ -370,15 +370,18 @@ window.INSTRUCTIVO = {
       { tipo: 'tip', texto: 'Solo se mueve **la diferencia**: si cargaste 3 y eran 2, sale 1 del stock (y de la web). En el historial de la prenda queda como «Corrección de la compra».' },
       { tipo: 'tip', texto: 'Si el remito entero no correspondía, en la corrección tocá {{Anular el remito}}: sale del stock todo lo que había entrado y se descuenta de la cuenta del proveedor.' }
     ] },
-    { id: 'codigos-generales', grupo: 'compras', p: 'catalogo_ver', titulo: 'Códigos generales (BOMBIS «VARIAS», MEDIAS VARIAS)', nuevo: '2026-11-11', resumen: 'Sirven para lo que tiene muchos modelos: se usa el código general y Percha pregunta qué modelos son, en la caja y en los remitos.', bloques: [
+    { id: 'codigos-generales', grupo: 'compras', p: 'catalogo_ver', titulo: 'Códigos generales: las bolsas (BOMBIS «VARIAS», NAVIDAD…)', nuevo: '2026-12-18', resumen: 'Cada bolsa junta varios modelos: se usa la bolsa y Percha pregunta qué modelos son, en la caja y en los remitos. Se llenan por regla o a mano.', bloques: [
       { tipo: 'pasos', items: [
-        'Están todos en **Catálogo › Códigos generales**. Cada uno muestra **la lista de modelos que incluye** (con buscador) y cuántas unidades quedaron sin identificar.',
-        'Si un modelo **no va**, tocá {{Sacar}} al lado: deja de ofrecerse en la caja y en los remitos (queda en «Sacados a mano», con {{Volver a sumar}}). Si **falta** uno de otra familia, buscalo en {{+ Sumar un modelo}}.',
+        'Están todas en **Catálogo › Códigos generales**, dibujadas como **bolsas**: cada una muestra cuántos modelos tiene y algunas fotos. Tocá una para ver **lo que hay adentro**.',
+        'Una bolsa se llena **por regla** (toda una familia, como BOMBIS «VARIAS»: las prendas nuevas entran solas) o **a mano** (solo los modelos que sumás, ideal para una colección como Navidad). Se cambia con {{✋ A mano}} / {{⚙︎ Por regla}}.',
+        'Para **sumar** un modelo: escribí parte del nombre en {{+ Sumar modelos}} y tocá {{+}}: la prenda «vuela» a la bolsa. Para **sacarlo**: tocá la {{×}} al lado.',
+        '**Cada modelo está en una sola bolsa**: si sumás a NAVIDAD una que estaba en BOMBIS «VARIAS», sale sola de VARIAS (el buscador te avisa «en … · se pasa acá»). Si después la sacás de NAVIDAD, vuelve sola a VARIAS. Las ventas y el stock no cambian: la bolsa solo decide qué modelos se ofrecen.',
+        'Para **crear una bolsa**: {{+ Nueva bolsa}} (nombre, familia, precio y cómo se llena). Percha le pone un código libre de la familia.',
         '**En un remito**: elegí el código general (ej. BOMBIS «VARIAS») y se abre **¿Qué modelos son?**. Poné cuántas vinieron, buscá cada modelo, elegí el color y cargá los talles. Si un modelo no existe, tocá {{+ Modelo nuevo}}: se crea y vuelve solo a la ventana.',
         'Cuando estén todas, tocá {{Listo}}: quedan los renglones de cada modelo. Si no sabés alguna, {{Dejar sin identificar}}.',
         '**En la caja**: se cobra con el código general y, antes de cerrar la venta, Percha pregunta qué modelo se llevó.'] },
-      { tipo: 'tip', texto: 'Las prendas **nuevas** de la familia entran solas en la lista: no hay que tocar nada. **Para cargar una bombacha nueva NO se crea un código general**: se crea la prenda (Catálogo › {{+ Nuevo producto}} o desde el remito) y aparece sola en BOMBIS «VARIAS».' },
-      { tipo: 'tip', texto: 'Si se creó uno **por error**: si en realidad es una prenda, tocá {{No es código general}} (pasa a ser un modelo más); si no sirve, {{Eliminar}}. Para otro grupo grande (ej. pantuflas): {{+ Otro código general}}. Para cambiar la familia o las palabras: {{Cambiar la regla}}.' },
+      { tipo: 'tip', texto: 'En una bolsa **por regla**, las prendas **nuevas** de la familia entran solas: no hay que tocar nada. **Para cargar una bombacha nueva NO se crea un código general**: se crea la prenda (Catálogo › {{+ Nuevo producto}} o desde el remito) y aparece sola en BOMBIS «VARIAS».' },
+      { tipo: 'tip', texto: 'Si se creó uno **por error**: si en realidad es una prenda, tocá {{No es código general}} (pasa a ser un modelo más); si no sirve, {{Eliminar}}. Para otro grupo (ej. pantuflas, o una colección): {{+ Nueva bolsa}}. Para cambiar la familia o las palabras: {{Cambiar la regla}}.' },
       { tipo: 'tip', texto: '**En la web cada talle y color lleva su propio SKU** (el de Percha), nunca el código general. Las ventas de la web siempre descuentan del modelo, talle y color exactos (ver «El SKU de cada talle y color»).' }
     ] },
     { id: 'compras-nombres', grupo: 'compras', p: 'compras', titulo: 'El proveedor le dice de otra forma', nuevo: '2026-11-03', resumen: 'La primera vez elegís qué prenda es; después Percha la reconoce sola.', bloques: [

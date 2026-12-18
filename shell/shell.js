@@ -373,6 +373,7 @@
     f = f || {}; if (!p || p.es_generico || p.tipo === 'kit') return false;
     if ((f.quitar || []).includes(p.id)) return false;
     if ((f.sumar || []).includes(p.id)) return true;
+    if (f.solo_mano) return false;   // 18/12: bolsa «a mano» (Catálogo › Códigos generales): solo lo sumado, sin regla
     const n = String(p.nombre || '').toUpperCase();
     return (!f.categoria_id || p.categoria_id === f.categoria_id)
       && (f.incluye || []).every(w => !String(w).trim() || n.includes(String(w).trim().toUpperCase()))

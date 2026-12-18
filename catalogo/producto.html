@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Producto · Percha</title>
 <meta name="app-root" content="../">
-<link rel="stylesheet" href="../shell/shell.css?v=202612151539">
+<link rel="stylesheet" href="../shell/shell.css?v=202612181200">
 <style>
   .dos{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;align-items:start}
   .dos>.card{min-width:0;overflow-x:auto}
@@ -97,7 +97,7 @@
 <body data-page="productos" data-etq="Catálogo" data-title="Producto">
 <main class="app ficha-producto">
   <div class="card" id="card-generico" style="display:none">
-    <div class="card-cab"><div><h2>Qué modelos incluye este código general</h2><p class="sub">En la caja y en los remitos, al usarlo, Percha pregunta qué modelos son y ofrece estos. Las prendas nuevas de la familia entran solas. Todos los códigos generales: <a href="generales.html">Catálogo › Códigos generales</a>.</p></div></div>
+    <div class="card-cab"><div><h2>Qué modelos incluye este código general</h2><p class="sub">En la caja y en los remitos, al usarlo, Percha pregunta qué modelos son y ofrece estos. Todos los códigos generales: <a href="generales.html">Catálogo › Códigos generales</a>.</p></div></div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center"><span id="gf-resumen" class="sub"></span><a class="btn primario" id="gf-ir" href="generales.html">Ver los modelos · sacar o sumar</a></div>
     <div class="campo" style="margin:12px 0 0;max-width:420px"><label>Lo que no está en la web se completa con</label><select id="gf-local"><option value="">— nada —</option></select>
       <span class="ayuda">Un artículo del local sin modelos (ej. BOMBIS «LOCAL»): al cobrar aparece un botón para sumarlo sin elegir talle ni color.</span></div>
@@ -187,10 +187,10 @@
   </div>
 </main>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="../shared/supabase.js?v=202612151539"></script>
-<script src="../shared/precios.js?v=202612151539"></script>
-<script src="../shared/prenda.js?v=202612151539"></script>
-<script src="../shell/shell.js?v=202612151539"></script>
+<script src="../shared/supabase.js?v=202612181200"></script>
+<script src="../shared/precios.js?v=202612181200"></script>
+<script src="../shared/prenda.js?v=202612181200"></script>
+<script src="../shell/shell.js?v=202612181200"></script>
 <script>
 APP.ready.then(async () => {
   const { fmt, esc, $, $$ , toast, modal, confirmar, mensajeError } = APP, e = APP.empresa.id;
@@ -288,7 +288,7 @@ APP.ready.then(async () => {
     const habitual = Object.entries(cuenta).sort((a, b) => b[1] - a[1])[0];
     if (habitual && (!form.precio.value.trim() || form.precio.value === autoPre)) { form.precio.value = fmt.num(+habitual[0]); autoPre = form.precio.value; pintarMargen(); pintarPrecios(); }
     // ¿se vende también como genérico? (BOMBIS «VARIAS», MEDIAS VARIAS…): los que filtran por esta familia
-    const gen = (gens || []).filter(g => ((g.generico_filtro || {}).categoria_id || g.categoria_id) === cat.id);
+    const gen = (gens || []).filter(g => !(g.generico_filtro || {}).solo_mano && ((g.generico_filtro || {}).categoria_id || g.categoria_id) === cat.id);   // las bolsas «a mano» no suman solas
     $('#nuevo-ayuda').innerHTML = `Código <b>${esc(form.codigo.value || '—')}</b> (el que sigue en ${esc(cat.nombre)})${habitual ? ` · precio habitual <b>${fmt.pesos(+habitual[0])}</b>` : ''}`
       + (gen.length ? `<br>✓ Al crearla, ya se puede vender con <b>${gen.map(g => esc(g.nombre)).join('</b> o <b>')}</b>.` : '')
       + (form.publicar_web.value === 'true' ? '<br>✓ Va sola a la web, <b>oculta</b>, para que le pongas fotos.' : '');
@@ -974,7 +974,7 @@ APP.ready.then(async () => {
   function pintarGenerico() {
     const es = form.es_generico.value === 'true'; $('#card-generico').style.display = es ? '' : 'none'; if (!es) return;
     const f = (producto && producto.generico_filtro) || {}, fam = familias.find(c => c.id === (f.categoria_id || (producto && producto.categoria_id)));
-    $('#gf-resumen').innerHTML = id ? `Ofrece los modelos de <b>${esc(fam ? fam.nombre : 'todas las familias')}</b>${(f.quitar || []).length ? ` (menos ${f.quitar.length} sacados a mano)` : ''}${(f.sumar || []).length ? ` + ${f.sumar.length} sumados a mano` : ''}. Las prendas nuevas de la familia entran solas.` : 'Guardalo y después elegís qué modelos incluye.';
+    $('#gf-resumen').innerHTML = id && f.solo_mano ? `Se llena <b>a mano</b>: ofrece los ${(f.sumar || []).length} modelos sumados. Las prendas nuevas no entran solas.` : id ? `Ofrece los modelos de <b>${esc(fam ? fam.nombre : 'todas las familias')}</b>${(f.quitar || []).length ? ` (menos ${f.quitar.length} sacados a mano)` : ''}${(f.sumar || []).length ? ` + ${f.sumar.length} sumados a mano` : ''}. Las prendas nuevas de la familia entran solas.` : 'Guardalo y después elegís qué modelos incluye.';
     $('#gf-ir').href = 'generales.html' + (id ? '?g=' + id : '');
     // con qué artículo del local se completa (misma familia, que no sea genérico)
     sb.from('productos').select('id,nombre,codigo').eq('empresa_id', e).eq('activo', true).eq('es_generico', false).eq('categoria_id', (producto && ((producto.generico_filtro || {}).categoria_id || producto.categoria_id)) || '00000000-0000-0000-0000-000000000000').order('nombre').then(({ data }) => {
